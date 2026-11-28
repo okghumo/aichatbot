@@ -61,6 +61,28 @@ CREATE TABLE IF NOT EXISTS response_log (
     created_at           TEXT NOT NULL,
     prompt_versions_json TEXT
 );
+CREATE TABLE IF NOT EXISTS offers (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    price_text   TEXT NOT NULL DEFAULT '',
+    destination  TEXT NOT NULL DEFAULT '',
+    tags_json    TEXT NOT NULL DEFAULT '[]',
+    starts_at    TEXT,
+    ends_at      TEXT,
+    terms        TEXT NOT NULL DEFAULT '',
+    booking_info TEXT NOT NULL DEFAULT '',
+    active       INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    updated_by   TEXT
+);
+CREATE TABLE IF NOT EXISTS offer_history (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    offer_id   TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    retired_at TEXT NOT NULL
+);
 """
 
 _initialised: set[str] = set()

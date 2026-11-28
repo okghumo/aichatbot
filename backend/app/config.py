@@ -36,6 +36,8 @@ Key settings:
     SUMMARY_WEBHOOK_SECRET — optional HMAC-SHA256 secret used to sign SUMMARY_WEBHOOK_URL
                              deliveries (X-Webhook-Signature header). Recommended whenever
                              SUMMARY_WEBHOOK_URL is set; deliveries go out unsigned without it.
+    OFFER_HISTORY_KEEP     — old versions kept per offer for rollback, default 20
+    OFFER_HISTORY_DAYS     — how long old offer versions are kept, default 180
 """
 import os
 
@@ -138,6 +140,10 @@ class Settings(BaseSettings):
     proposer_interval_seconds: int = 600
     # A draft changing the live prompt's length by at least this fraction gets a BIG CHANGE email (to SMTP_TO).
     big_change_ratio: float = 0.2
+    # Dynamic offers (POST /api/admin/offers, see OFFERS_API.md): how many old versions of
+    # each offer to keep, and for how long. Guarded by the same ADMIN_API_KEY as the prompts.
+    offer_history_keep: int = 20
+    offer_history_days: int = 180
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
