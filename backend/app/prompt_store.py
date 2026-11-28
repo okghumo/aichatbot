@@ -10,6 +10,11 @@ Versioning rule (one transaction per change, see _apply):
     PROMPT_HISTORY_KEEP rows per name (oldest deleted first) and PROMPT_HISTORY_DAYS days.
   - Rollback swaps a history row with the live one, so a rollback is itself undoable.
 If the database cannot be read, get() falls back to the file in git: Bucky never runs without a prompt.
+
+Keeping git and the live database in sync: the only sanctioned way to push a prompt change live by
+hand is `python scripts/publish_prompt.py <name>` (see that file), which reads the file in git and
+calls `apply()` below, then commits that same file. Editing the live row any other way (a one-off
+script, a manual SQL update) makes the live prompt diverge from git with no record of why.
 """
 import json
 import logging
