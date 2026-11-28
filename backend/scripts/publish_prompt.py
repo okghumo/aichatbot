@@ -15,6 +15,12 @@ After a successful push, if this process is running inside a git checkout (the s
 Docker image isn't — it has no .git), the published file is committed and pushed automatically, so
 `git log` on that file always shows exactly what went live and when. Pass --no-commit to skip that
 (e.g. you already committed the file yourself).
+
+In production, the running container has the repo checkout bind-mounted read-write at /repo (see
+docker-compose.prod.yml) just so this can find a .git. Use that path there, not the image's own
+baked-in copy under data/, e.g.:
+
+    python scripts/publish_prompt.py knowledge_base --file /repo/backend/data/knowledge_base.md
 """
 import argparse
 import subprocess

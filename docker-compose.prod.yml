@@ -58,6 +58,11 @@ services:
       DB_PATH: /var/lib/bucky/bucky.db   # feedback + editable prompts (SQLite); keep this volume and back it up
     volumes:
       - bucky_db:/var/lib/bucky
+      # This repo checkout (the one this compose file lives in), so scripts/publish_prompt.py
+      # run inside this container can find the .git here and commit a published prompt change.
+      # Read-write (git needs to write .git/objects etc.); purely additive, nothing else reads
+      # or writes this path, so it can't affect any other existing behavior.
+      - .:/repo
     expose:
       - "8000"
     depends_on:
