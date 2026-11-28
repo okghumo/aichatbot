@@ -17,10 +17,12 @@ Docker image isn't — it has no .git), the published file is committed and push
 (e.g. you already committed the file yourself).
 
 In production, the running container has the repo checkout bind-mounted read-write at /repo (see
-docker-compose.prod.yml) just so this can find a .git. Use that path there, not the image's own
-baked-in copy under data/, e.g.:
+docker-compose.prod.yml) just so this can find a .git, and a deploy-key private key bind-mounted
+so that push works. Use the /repo path there, not the image's own baked-in copy under data/, and
+set PYTHONPATH=/app (this script's own directory isn't on sys.path otherwise):
 
-    python scripts/publish_prompt.py knowledge_base --file /repo/backend/data/knowledge_base.md
+    docker exec -e PYTHONPATH=/app <container> \
+        python scripts/publish_prompt.py knowledge_base --file /repo/backend/data/knowledge_base.md
 """
 import argparse
 import subprocess
