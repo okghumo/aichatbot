@@ -11,6 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from app import offer_store
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,31 @@ def offer_prompt() -> str:
             "let them know. Say this in the first person, one time. Then call request_human_handoff with reason "
             "discount_request in the same turn. This is the one case where you may say you will check with the team.\n\n"
             + "\n\n".join(o["text"].strip() for o in offers))
+
+
+def tagged_offer_hint(search_text: str) -> str:
+    """For a search_activities_by_destination_and_tag tool call: any RUNNING, CRM-pushed offer
+    (app/offer_store.py) whose tags appear as whole words in `search_text` (the tool's own
+    arguments plus its result — whatever is actually being asked about/shown) is surfaced here as
+    a separate, clearly optional hint. Never mixed into the price list itself: the model's existing
+    "every option before any combo" manners (knowledge_base.md) decide what to do with it, same as
+    the file-based offer_prompt() above. "" if nothing matches (the common case)."""
+    words = set(re.sub(r"[^a-z0-9]+", " ", search_text.lower()).split())
+    try:
+        matches = [o for o in offer_store.list_offers(status="running") if words & set(o["tags"])]
+    except Exception:  # pylint: disable=broad-except  # unreachable offers table: no hint, never break the tool call
+        logger.exception("Could not check for tagged offers")
+        return ""
+    if not matches:
+        return ""
+    lines = "\n\n".join(
+        f"{o['name']}: {o['body']}" + (f" ({o['price_text']})" if o["price_text"] else "")
+        for o in matches)
+    return (
+        "OPTIONAL related offer(s) exist for this activity (do NOT lead with these: show every "
+        "individual option and its own price first, per the rules above). Only after that, you may "
+        "mention ONE of these once, framed as an optional add-on the customer can take or leave, "
+        "never as a replacement for the plain activity:\n\n" + lines)
 
 
 def price_overview_text() -> str:

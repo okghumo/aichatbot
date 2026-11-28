@@ -10,7 +10,7 @@ import time
 from contextlib import asynccontextmanager
 
 import pytest
-from app import mcp_client
+from app import mcp_client, offer_store
 from app.mcp_client import MAX_TOOL_RESULT_CHARS, _postprocess, _active_closure, _DotDict
 
 _BIG_PAYLOAD = json.dumps([{"title": "x" * 200, "_id": str(i)} for i in range(200)])
@@ -68,6 +68,21 @@ async def test_other_tools_still_get_truncated():
     result = await _postprocess("get_activities", _BIG_PAYLOAD, {})
     assert "[truncated" in result["result"]
     assert len(result["result"]) <= MAX_TOOL_RESULT_CHARS + len("\n...[truncated; use a more specific query or `select`]")
+
+@pytest.mark.asyncio
+async def test_search_tool_result_carries_a_matching_running_offer_as_a_separate_hint():
+    offer_store.create({"name": "Bungee+Rafting Combo", "body": "Save big", "tags": ["bungee"]}, "tester")
+    result = await _postprocess("search_activities_by_destination_and_tag", '{"data":[]}', {"tag": "bungee"})
+    assert "Bungee+Rafting Combo" in result["_live_offer"]
+    assert "do NOT lead with these" in result["_live_offer"]
+    assert "availability" in result["_hint"]   # the existing hint is still there, untouched
+
+
+@pytest.mark.asyncio
+async def test_search_tool_result_has_no_offer_hint_when_nothing_matches():
+    result = await _postprocess("search_activities_by_destination_and_tag", '{"data":[]}', {"tag": "paragliding"})
+    assert "_live_offer" not in result
+
 
 def test_active_closure():
     closures = [

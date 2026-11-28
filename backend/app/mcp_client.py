@@ -30,6 +30,7 @@ except ImportError:
     from mcp.client.streamable_http import streamable_http_client as streamablehttp_client
 
 from app import cache as mcp_cache
+from app import price_overview
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -344,6 +345,9 @@ async def _postprocess(fn: str, text: str, tool_args: dict, session=None) -> dic
             "These are activity listings, NOT availability. To check if an activity "
             "is available on a specific date, call get_time_slots(activityId, date)."
         )
+        offer_hint = price_overview.tagged_offer_hint(json.dumps(tool_args) + " " + text)
+        if offer_hint:
+            result["_live_offer"] = offer_hint
     if fn in ("get_time_slots", "get_activity_slots"):
         if '"slots":[]' in text.replace(" ", ""):
             activity_id = tool_args.get("activityId") or tool_args.get("identifier")

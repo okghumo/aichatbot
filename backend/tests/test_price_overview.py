@@ -3,6 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import llm as llm_module
+from app import offer_store
 from app import session_store
 from app.config import settings
 from app.main import app
@@ -132,3 +133,27 @@ def test_offer_prompt_lists_the_offer_only_while_live(monkeypatch):
     assert "Offers after 31 Dec 2027" in po.offer_prompt() and "special offer" in po.offer_prompt()
     _no_offers(monkeypatch)
     assert po.offer_prompt() == ""
+
+
+def test_tagged_offer_hint_matches_a_running_offer_by_whole_word_tag():
+    offer_store.create({"name": "Bungee+Rafting Combo", "body": "Save big", "price_text": "Rs. 4,000",
+                         "tags": ["bungee", "rafting"]}, "tester")
+    hint = po.tagged_offer_hint("searching for bungee jumping options in rishikesh")
+    assert "Bungee+Rafting Combo" in hint and "Rs. 4,000" in hint
+    assert "do NOT lead with these" in hint
+
+
+def test_tagged_offer_hint_ignores_unrelated_or_inactive_offers():
+    offer_store.create({"name": "Paragliding deal", "body": "x", "tags": ["paragliding"]}, "tester")
+    switched_off = offer_store.create({"name": "Old bungee combo", "body": "x", "tags": ["bungee"]}, "tester")
+    offer_store.set_active(switched_off["id"], False, "tester")
+    assert po.tagged_offer_hint("bungee jumping prices") == ""
+
+
+def test_tagged_offer_hint_does_not_match_a_substring_of_another_word():
+    offer_store.create({"name": "Raft deal", "body": "x", "tags": ["raft"]}, "tester")
+    assert po.tagged_offer_hint("searching for crafting workshops") == ""   # "craft" contains "raft" but isn't the word
+
+
+def test_tagged_offer_hint_is_empty_with_no_offers():
+    assert po.tagged_offer_hint("bungee jumping options") == ""
