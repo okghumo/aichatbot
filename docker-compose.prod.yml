@@ -63,6 +63,10 @@ services:
       # Read-write (git needs to write .git/objects etc.); purely additive, nothing else reads
       # or writes this path, so it can't affect any other existing behavior.
       - .:/repo
+      # Dedicated deploy-key private key, used by the .git/config (inside the mount above) to
+      # push that commit. Mounted read-only at the SAME absolute path as on the host, since
+      # core.sshCommand's path is written into that shared .git/config.
+      - /home/ubuntu/.deploy-keys/bucky_deploy_key:/home/ubuntu/.deploy-keys/bucky_deploy_key:ro
     expose:
       - "8000"
     depends_on:
