@@ -52,14 +52,19 @@ SENT_MARKER = "Welcome to Bucketlistt!"   # first line of the message: never sen
 
 
 def wants_price_overview(text: str) -> bool:
+    """True only for a fully generic ask with no activity named at all (e.g. "send me the price list").
+    Naming even one activity, or several ("bungee or rafting... price"), sends it to the model instead,
+    which walks through each named activity's own prices before asking date + group size."""
     text = " ".join(text.split())
     if not text or len(text) > MAX_ASK_CHARS:
+        return False
+    if any(r.search(text) for r in _ACTIVITIES):
         return False
     if _STRONG.search(text):
         return True
     if not _ASK.search(text) or _SPECIFIC.search(text):
         return False
-    return sum(1 for r in _ACTIVITIES if r.search(text)) != 1
+    return True
 
 
 def should_send_overview(user_texts: list[str], assistant_texts: list[str]) -> bool:
@@ -102,13 +107,15 @@ def offer_prompt() -> str:
         return ""
     end = min(date.fromisoformat(o["expires"]) for o in offers).strftime("%d %b %Y")
     return ("## Live offer (a combo running on top of the normal price)\n"
-            "A limited-time combo offer is running on the activities listed below. When the customer asks about "
-            "one of them, answer in two parts: (1) first give that activity's own price from the live catalog, "
-            "plainly, as they asked; (2) then, as a separate short paragraph, say we are currently running a combo "
-            "on it and give the offer price and what is free (rafting, video, transport) exactly as listed below. "
-            "Present the offer as a nice extra they can pick, not as the only option, and do not push it. If they "
-            "only want the activity itself, that is fine. If the catalog cannot be checked, give the offer line "
-            "alone. Activities not listed here have no offer: quote only their normal price.\n"
+            "A limited-time combo offer is running on the activities listed below. Do NOT mention it by default, "
+            "not even after quoting that activity's normal price. Only bring it up when the customer's own message "
+            "explicitly asks for an offer, combo, deal or discount (or a direct follow-up to one), by name. In that "
+            "case answer in two parts: (1) first give that activity's own price from the live catalog, plainly; "
+            "(2) then, as a separate short paragraph, say we are currently running a combo on it and give the offer "
+            "price and what is free (rafting, video, transport) exactly as listed below. Present it as a nice extra "
+            "they can pick, not as the only option, and do not push it further if they decline. If the catalog "
+            "cannot be checked, give the offer line alone. Activities not listed here have no offer: quote only "
+            "their normal price, and never bring up a combo for them.\n"
             f"**Offers after {end}:** if the customer asks about an offer, discount or price for dates after {end}, "
             "or about a later month's offer (e.g. 'January offer?'), never refuse and never invent one. Reply in "
             f"their language, in very polite words and at most two short sentences: we have a fixed offer until {end}, "
