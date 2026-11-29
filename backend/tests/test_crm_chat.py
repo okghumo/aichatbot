@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app import llm as llm_module
 from app import session_store
 from app.config import settings
+from app.crm_chat import HANDOFF_FALLBACK_REPLY
 from app.main import app
 from app.rate_limit import _hits
 
@@ -89,10 +90,11 @@ def test_no_false_handoff_for_ordinary_question(monkeypatch):
     assert j["handoff"] is False
 
 
-def test_session_capped_passthrough_and_no_handoff(monkeypatch):
+def test_session_capped_now_hands_off_to_a_human(monkeypatch):
     _fake_stream(monkeypatch, [_frame(delta="start fresh", done=False), _frame(delta="", done=True, session_capped=True)])
     j = client.post("/api/v2/chat", json=_body("human please"), headers=AUTH).json()
-    assert j["session_capped"] is True and j["handoff"] is False
+    assert j["session_capped"] is True and j["handoff"] is True and j["handoff_reason"] == "other"
+    assert j["reply"] == HANDOFF_FALLBACK_REPLY
 
 
 def test_error_frame_surfaces_in_error_field(monkeypatch):

@@ -16,7 +16,7 @@ POST /api/v2/chat
   "handoff_reason": null, "session_capped": false, "error": null }
 ```
 
-- **Handoff (2.3): done.** The model gets a `request_human_handoff(reason)` tool (v2 only). A keyword backstop on the customer's message also sets `handoff` if the model forgets. `handoff_reason` is advisory. If a handoff has no text, `reply` is a short "connecting you to our team" line. Not triggered when `session_capped`. `escalate_and_capture_lead` still exists for lead capture but is told not to be used for human requests.
+- **Handoff (2.3): done.** The model gets a `request_human_handoff(reason)` tool (v2 only). A keyword backstop on the customer's message also sets `handoff` if the model forgets. `handoff_reason` is advisory. If a handoff has no text, `reply` is a short "connecting you to our team" line. Now also triggered when `session_capped` (hitting the message cap hands off to a human, reason `"other"`), instead of leaving the customer in a dead end. `escalate_and_capture_lead` still exists for lead capture but is told not to be used for human requests.
 - **Idempotency (3.2): done.** Same `session_id` + `request_id` within 10 min returns the stored result with header `Idempotency-Replayed: true`. A duplicate while the first is still running gets `409` (retry shortly). Errors are never stored, so a retry re-runs. Without Redis it is skipped, never failing the request.
 - **Errors are in-band:** HTTP 200 with `error` set and often an empty `reply`. The CRM should retry with backoff and must not send `error` text to the customer.
 - `channel` defaults to `whatsapp` on v2. The web chat never offers the handoff tool (tested).

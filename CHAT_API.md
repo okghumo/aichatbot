@@ -97,7 +97,7 @@ increments when you start a fresh chat. The session ID keys all server-side stat
 
 | State keyed on `session_id` | Lifetime | Storage |
 |---|---|---|
-| Message count (for the 35-message cap and login/contact prompts) | 24h, refreshed each turn | Redis |
+| Message count (for the 25-message cap and login/contact prompts) | 24h, refreshed each turn | Redis |
 | Saved transcript (used for dashboard summaries) | 2h, refreshed each turn | Redis |
 | Logged-in bucketlistt token (after OTP verify) | 30 min | In-process memory **plus Redis** (restored after a restart) |
 
@@ -152,7 +152,7 @@ Do not match on these strings programmatically, the list can change.
 
 #### Session cap reply (not an error)
 
-When the session's saved message count reaches `MAX_MESSAGES_PER_SESSION` (default **35**; the
+When the session's saved message count reaches `MAX_MESSAGES_PER_SESSION` (default **25**; the
 Render test deployment sets 40), no LLM call is made. You get a single text chunk and a final
 frame that carries the flag `session_capped`:
 
@@ -339,7 +339,7 @@ keyless or wrong-key traffic is limited. If you cannot use a key, the older opti
 | Max messages per request | 40 | `schemas.py` |
 | Max chars per message | 8000 | `schemas.py` |
 | Max attachments per message | 5 | `schemas.py` |
-| Max user messages per session | 35 (`MAX_MESSAGES_PER_SESSION`) | `config.py` |
+| Max user messages per session | 25 (`MAX_MESSAGES_PER_SESSION`) | `config.py` |
 | Session / attachment TTL | 86400 s (`SESSION_TTL_SECONDS`) | `config.py` |
 | Login token TTL | 30 min | `token_store.py` |
 | Tool iterations per reply | 8 | `llm.py` |
@@ -485,7 +485,7 @@ This is configuration only, no code change.
 | `REDIS_URL` | `redis://localhost:6379/0` | Sessions, message cap, attachments, cache |
 | `SESSION_TTL_SECONDS` | 86400 | Session and attachment lifetime |
 | `LOGIN_PROMPT_AFTER` | 3 | User messages before the contact/login ask |
-| `MAX_MESSAGES_PER_SESSION` | 35 | Per-session user message cap |
+| `MAX_MESSAGES_PER_SESSION` | 25 | Per-session user message cap |
 | `CORS_ORIGINS` | `http://localhost:5173` | Allowed browser origins |
 | `ATTACHMENT_MAX_IMAGE_MB` / `_PDF_MB` / `_DOCX_MB` | 10 / 32 / 8 | Upload caps |
 | `CLAMD_HOST` / `CLAMD_PORT` | `localhost` / 3310 | Malware scanner |
@@ -565,7 +565,7 @@ never in a browser or mobile app.
 | `messages` | string[] | The same text as `reply`, split into short WhatsApp-sized bubbles: one per paragraph, at most 4 (extra paragraphs are merged into the last), none over 4000 chars, and a bullet list stays in one bubble. **Send these one by one, in order, instead of `reply`**, ideally with a typing indicator and a short pause (about 1 to 3 s) before each. Empty when `reply` is empty. Older clients can keep using `reply`; the text is identical. |
 | `handoff` | bool | `true`: queue the conversation for a human and stop calling the bot until an agent hands it back. `reply` then holds a short "connecting you to our team" message, which you should deliver. |
 | `handoff_reason` | string \| null | `customer_requested_human`, `cannot_answer`, `complaint`, `payment_issue`, `booking_change`, `discount_request`, `group_booking` or `other`. Advisory only: it is set by the model or by a keyword check on the customer's last message. |
-| `session_capped` | bool | `true`: the session hit its message cap. **Do not show `reply`.** Start a new `session_id` and resend the same customer message. |
+| `session_capped` | bool | `true`: the session hit its message cap. This now ALSO sets `handoff: true` (reason `"other"`) — treat it exactly like any other handoff: `reply` already holds the "connecting you to our team" line, so send it and queue the conversation for a human. (Older integrations that instead rotate `session_id` and resend on `session_capped` still work, but no longer reach a human this way — update to check `handoff` first.) |
 | `error` | string \| null | Non-null means the request failed (LLM overloaded, rate-limited, internal error). **Never forward this text to the customer.** |
 | `response_id` | string \| null | Bucky's own id for this reply (`resp_` + 24 hex), `null` when `reply` is empty. **Store it on the message** and send it back as `flagged.response_id` if an agent flags the reply (see [FEEDBACK_API.md](FEEDBACK_API.md)). It lets us find exactly which prompt versions produced the reply. A `request_id` replay returns the same `response_id`. Additive field: clients that ignore unknown fields are unaffected. |
 
@@ -608,10 +608,11 @@ then hand the conversation to a human.
 
 ### 12.5 Session cap handling
 
-The cap is per `session_id` (`MAX_MESSAGES_PER_SESSION`: default 35, Render test service 40).
-When `session_capped` is `true`, switch to the next id (`-1` to `-2`) and resend the same
-customer message so the customer never sees the cap. Do not rotate earlier, because a new id
-discards the login (§12.8).
+The cap is per `session_id` (`MAX_MESSAGES_PER_SESSION`: default 25, Render test service 40).
+When `session_capped` is `true`, `handoff` is now also `true` (reason `"other"`): treat it as a
+normal handoff — send `reply` (already a "connecting you to our team" line) and assign the
+conversation to a human. Check `handoff` before `session_capped` in your gateway logic, since a
+capped session is handoff-true from now on.
 
 ### 12.6 Message formatting
 
@@ -656,11 +657,9 @@ body = r.json() if r.status_code == 200 else None
 
 if r.status_code in (409, 502, 503, 504) or (body and body["error"] and not body["handoff"]):
     retry_with_backoff()                       # escalate to a human after ~3 tries
-elif body["session_capped"]:
-    sid = next_session_id(sid); resend_same_message()
 else:
     send_whatsapp(body["reply"])
-    if body["handoff"]:
+    if body["handoff"]:                        # now also true when body["session_capped"] is true
         assign_to_salesperson(conv, body["handoff_reason"])
 ```
 

@@ -124,8 +124,11 @@ def _make_result(request: ChatRequest, session_id: str, parts: list[str], error:
         reply = _to_whatsapp_strike(reply)
         reply = limit_emojis(reply, [m.content for m in request.messages if m.role == "assistant"])
     last_user = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
-    reason = None if capped else handoff_state.get("reason") or detect_handoff(last_user)
-    if reason and not reply:
+    # Hitting the message cap now hands off to a human too, instead of leaving the customer
+    # in a dead end with no real answer and no escalation (reason "other": it's advisory only,
+    # and keeps this a value the CRM already knows how to handle).
+    reason = "other" if capped else (handoff_state.get("reason") or detect_handoff(last_user))
+    if capped or (reason and not reply):
         reply = HANDOFF_FALLBACK_REPLY
     if not reply and not error:
         error = "empty_reply"   # never hand the CRM a blank message with no error: it would send it
