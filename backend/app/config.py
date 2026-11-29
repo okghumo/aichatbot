@@ -12,10 +12,11 @@ Key settings:
     WEAVIATE_API_KEY       — Weaviate Cloud admin API key (leave blank for self-hosted)
     MCP_SERVER_URL         — bucketlistt MCP server URL (optional, enables live catalog tools)
     REDIS_URL              — Redis URL (optional, MCP result cache + chat session store)
-    SESSION_TTL_SECONDS    — chat session TTL in Redis, default 7200 (2h)
+    SESSION_TTL_SECONDS    — chat session TTL in Redis, default 86400 (24h, matching WhatsApp's
+                             own 24h customer-service messaging window)
     LOGIN_PROMPT_AFTER     — user messages before showing the login-details prompt, default 3
     MAX_MESSAGES_PER_SESSION — user messages allowed per chat session before a friendly
-                             "start a new chat" reply replaces the LLM call, default 15
+                             "start a new chat" reply replaces the LLM call, default 35
     CHAT_API_KEY           — optional; when set, POST /api/chat and /api/session/user-info need
                              `Authorization: Bearer <key>`, and valid-key calls skip the rate limit
     CHAT_LIMIT_PER_MINUTE  — per-IP /api/chat limit for callers without a valid key, default 20
@@ -67,9 +68,9 @@ class Settings(BaseSettings):
     # login-prompt trigger (app/session_store.py). Optional; both features
     # no-op if unset or unreachable.
     redis_url: str = "redis://localhost:6379/0"
-    session_ttl_seconds: int = 7200          # 2 hours
+    session_ttl_seconds: int = 86400         # 24 hours — matches WhatsApp's own customer-service window
     login_prompt_after: int = 3              # prompt after 3 user messages
-    max_messages_per_session: int = 15       # past this, a friendly "start a new chat" reply
+    max_messages_per_session: int = 35       # past this, a friendly "start a new chat" reply
     # Machine-to-machine callers (e.g. the WhatsApp CRM). Blank = /api/chat
     # stays open exactly as before (the browser frontend can't hold a secret).
     # Set it on a dedicated deployment to require `Authorization: Bearer <key>`;

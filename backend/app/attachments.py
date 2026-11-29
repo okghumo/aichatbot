@@ -45,7 +45,7 @@ _SIZE_CAPS_MB = {
     "text": lambda: 2,
 }
 _DECOMPRESSED_CAP_BYTES = 50 * 1024 * 1024  # zip-bomb ceiling for docx extraction
-_ATTACHMENT_TTL_SECONDS = 7200  # matches SESSION_TTL_SECONDS — attachments don't outlive the chat session
+_ATTACHMENT_TTL_SECONDS = settings.session_ttl_seconds  # attachments don't outlive the chat session
 
 
 class AttachmentError(Exception):

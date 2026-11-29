@@ -80,11 +80,15 @@ async def save_turn(session_id: str, user_msg: str, assistant_msg: str) -> None:
         # Calculate new message count
         count = int(session_data.get("message_count", 0)) + 1 if session_data else 1
         
-        # Build update dictionary
+        # Build update dictionary. Clear "summarized" on new activity: otherwise a session that
+        # went idle long enough to be dashboard-summarized once, then came back (now plausible
+        # within the 24h TTL, not just the old 2h one), would stay invisible to every later idle
+        # scan — find_idle_sessions skips anything already marked summarized.
         update = {
             "messages": json.dumps(messages),
             "message_count": str(count),
             "last_activity": str(time.time()),
+            "summarized": "false",
         }
         
         # Write to redis and set TTL

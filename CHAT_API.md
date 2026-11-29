@@ -89,7 +89,7 @@ Streams the assistant's reply for the supplied conversation.
 
 Resolved in this order: body `session_id` → `session_id` cookie → newly generated UUID.
 The resolved ID is always returned as a `Set-Cookie: session_id=...` (HttpOnly, SameSite=Lax,
-`Secure` on https, `Max-Age` = `SESSION_TTL_SECONDS`, default 7200).
+`Secure` on https, `Max-Age` = `SESSION_TTL_SECONDS`, default 86400).
 
 **For WhatsApp: always send `session_id` explicitly in the body**; do not rely on cookies.
 Use a stable per-conversation ID, e.g. `wa-<E.164 phone>` or `wa-<phone>-<n>`, where `n`
@@ -97,7 +97,7 @@ increments when you start a fresh chat. The session ID keys all server-side stat
 
 | State keyed on `session_id` | Lifetime | Storage |
 |---|---|---|
-| Message count (for the 15-message cap and login/contact prompts) | 2h, refreshed each turn | Redis |
+| Message count (for the 35-message cap and login/contact prompts) | 24h, refreshed each turn | Redis |
 | Saved transcript (used for dashboard summaries) | 2h, refreshed each turn | Redis |
 | Logged-in bucketlistt token (after OTP verify) | 30 min | In-process memory **plus Redis** (restored after a restart) |
 
@@ -152,7 +152,7 @@ Do not match on these strings programmatically, the list can change.
 
 #### Session cap reply (not an error)
 
-When the session's saved message count reaches `MAX_MESSAGES_PER_SESSION` (default **15**; the
+When the session's saved message count reaches `MAX_MESSAGES_PER_SESSION` (default **35**; the
 Render test deployment sets 40), no LLM call is made. You get a single text chunk and a final
 frame that carries the flag `session_capped`:
 
@@ -339,8 +339,8 @@ keyless or wrong-key traffic is limited. If you cannot use a key, the older opti
 | Max messages per request | 40 | `schemas.py` |
 | Max chars per message | 8000 | `schemas.py` |
 | Max attachments per message | 5 | `schemas.py` |
-| Max user messages per session | 15 (`MAX_MESSAGES_PER_SESSION`) | `config.py` |
-| Session / attachment TTL | 7200 s (`SESSION_TTL_SECONDS`) | `config.py` |
+| Max user messages per session | 35 (`MAX_MESSAGES_PER_SESSION`) | `config.py` |
+| Session / attachment TTL | 86400 s (`SESSION_TTL_SECONDS`) | `config.py` |
 | Login token TTL | 30 min | `token_store.py` |
 | Tool iterations per reply | 8 | `llm.py` |
 | Max output tokens per model call | 1500 | `llm.py` |
@@ -473,7 +473,7 @@ This is configuration only, no code change.
 | Variable | Default | Effect |
 |---|---|---|
 | `LLM_MODEL` | `anthropic/claude-sonnet-5-5` | Model used (via litellm) |
-| `SESSION_TTL_SECONDS` | 7200 | Conversation state lifetime. The Render blueprint sets 86400 (24 h) to match WhatsApp's customer-service window. The bucketlistt login lasts 30 min and attachments 2 h regardless |
+| `SESSION_TTL_SECONDS` | 86400 | Conversation state lifetime, matching WhatsApp's own 24h customer-service window. The bucketlistt login lasts 30 min regardless; attachments now share this same TTL (`attachments.py`) |
 | `CHAT_API_KEY` | blank | Bearer key. Blank: `/api/chat` open, `/api/v2/chat` returns 503. Set: required on `/api/v2/chat`, `/api/chat`, `/api/session/user-info` |
 | `CHAT_LIMIT_PER_MINUTE` | 20 | Per-IP limit for requests without a valid key |
 | `CHAT_KEY_LIMIT_PER_MINUTE` | 120 | Combined limit for all requests with a valid key (0 = off) |
@@ -483,9 +483,9 @@ This is configuration only, no code change.
 | `MCP_SERVER_URL` | blank | Enables live catalog tools |
 | `WEAVIATE_URL` | blank | Enables RAG retrieval |
 | `REDIS_URL` | `redis://localhost:6379/0` | Sessions, message cap, attachments, cache |
-| `SESSION_TTL_SECONDS` | 7200 | Session and attachment lifetime |
+| `SESSION_TTL_SECONDS` | 86400 | Session and attachment lifetime |
 | `LOGIN_PROMPT_AFTER` | 3 | User messages before the contact/login ask |
-| `MAX_MESSAGES_PER_SESSION` | 15 | Per-session user message cap |
+| `MAX_MESSAGES_PER_SESSION` | 35 | Per-session user message cap |
 | `CORS_ORIGINS` | `http://localhost:5173` | Allowed browser origins |
 | `ATTACHMENT_MAX_IMAGE_MB` / `_PDF_MB` / `_DOCX_MB` | 10 / 32 / 8 | Upload caps |
 | `CLAMD_HOST` / `CLAMD_PORT` | `localhost` / 3310 | Malware scanner |
@@ -608,7 +608,7 @@ then hand the conversation to a human.
 
 ### 12.5 Session cap handling
 
-The cap is per `session_id` (`MAX_MESSAGES_PER_SESSION`: default 15, Render test service 40).
+The cap is per `session_id` (`MAX_MESSAGES_PER_SESSION`: default 35, Render test service 40).
 When `session_capped` is `true`, switch to the next id (`-1` to `-2`) and resend the same
 customer message so the customer never sees the cap. Do not rotate earlier, because a new id
 discards the login (§12.8).

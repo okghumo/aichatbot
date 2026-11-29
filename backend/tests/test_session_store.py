@@ -137,3 +137,17 @@ def test_get_session_data_verified_phone_defaults_to_none(monkeypatch):
     monkeypatch.setattr(session_store, "redis_client", fake)
 
     assert _run(session_store.get_session_data("s1"))["verified_phone"] is None
+
+
+def test_save_turn_clears_summarized_so_a_returning_idle_session_is_found_again(monkeypatch):
+    # A session already flagged summarized (idle-scanned once) must become
+    # eligible for idle-scanning again once the customer sends a new turn —
+    # otherwise, with the 24h session TTL, a session that goes idle more
+    # than once in the same day would never be re-summarized after the
+    # first time (find_idle_sessions skips anything summarized=true).
+    fake = FakeRedis({"session:s1": {"message_count": "1", "summarized": "true"}})
+    monkeypatch.setattr(session_store, "redis_client", fake)
+
+    _run(session_store.save_turn("s1", "hi again", "welcome back"))
+
+    assert fake._data["session:s1"]["summarized"] == "false"
