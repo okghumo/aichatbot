@@ -22,6 +22,7 @@ Every write also keeps the previous version of that offer, so a mistake (wrong p
 ## 2. Authentication
 
 - `Authorization: Bearer {BUCKY_ADMIN_API_KEY}` — **a different key from the one `/api/v2/chat` and `/api/v2/feedback` use.** Ask us for this one specifically; it is the same key that already guards our internal prompt-editing endpoints (`/api/admin/prompts/*`).
+- Also accepted, as an alias: `x-crm-bucky-api-key: {BUCKY_ADMIN_API_KEY}` — the raw key, no `Bearer ` prefix. Use whichever your integration already sends; both are checked on every request and either one is enough.
 - `Content-Type: application/json`, UTF-8, on every `POST`/`PUT`.
 - If the key is missing or wrong: `401 {"detail": "Unauthorized"}`.
 - If our server has no admin key configured at all (should never happen in production): `503`.

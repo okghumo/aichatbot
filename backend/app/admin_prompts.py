@@ -19,10 +19,21 @@ router = APIRouter(prefix="/api/admin")
 
 
 def _auth(http_request: Request) -> None:
+    """Accepts either `Authorization: Bearer <key>` (the documented contract) or
+    `x-crm-bucky-api-key: <key>` (the raw key, no "Bearer " prefix) — some CRM
+    integrations were built against that header name instead; this is purely
+    additive, Bearer keeps working exactly as before."""
     if not settings.admin_api_key:
         raise HTTPException(503, "Admin API not configured (set ADMIN_API_KEY)")
-    supplied = http_request.headers.get("authorization", "")
-    if not hmac.compare_digest(supplied.encode(), f"Bearer {settings.admin_api_key}".encode()):
+    bearer_ok = hmac.compare_digest(
+        http_request.headers.get("authorization", "").encode(),
+        f"Bearer {settings.admin_api_key}".encode(),
+    )
+    alt_ok = hmac.compare_digest(
+        http_request.headers.get("x-crm-bucky-api-key", "").encode(),
+        settings.admin_api_key.encode(),
+    )
+    if not (bearer_ok or alt_ok):
         raise HTTPException(401, "Unauthorized")
 
 

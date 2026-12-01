@@ -20,6 +20,14 @@ def test_returns_401_with_wrong_or_missing_key(monkeypatch):
     _set_key(monkeypatch)
     assert client.get("/api/admin/offers").status_code == 401
     assert client.get("/api/admin/offers", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/api/admin/offers", headers={"x-crm-bucky-api-key": "wrong"}).status_code == 401
+
+
+def test_accepts_the_crm_header_alias_instead_of_bearer(monkeypatch):
+    # Some CRM integrations send the raw key under this header name instead of
+    # Authorization: Bearer — both must work identically.
+    _set_key(monkeypatch)
+    assert client.get("/api/admin/offers", headers={"x-crm-bucky-api-key": "secret"}).status_code == 200
 
 
 def test_create_then_fetch_then_list(monkeypatch):
