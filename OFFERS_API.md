@@ -21,8 +21,8 @@ Every write also keeps the previous version of that offer, so a mistake (wrong p
 
 ## 2. Authentication
 
-- `Authorization: Bearer {BUCKY_ADMIN_API_KEY}` — **a different key from the one `/api/v2/chat` and `/api/v2/feedback` use.** Ask us for this one specifically; it is the same key that already guards our internal prompt-editing endpoints (`/api/admin/prompts/*`).
-- Also accepted, as an alias: `x-crm-bucky-api-key: {BUCKY_ADMIN_API_KEY}` — the raw key, no `Bearer ` prefix. Use whichever your integration already sends; both are checked on every request and either one is enough.
+- `Authorization: Bearer <key>` — **a different key from the one `/api/v2/chat` and `/api/v2/feedback` use.** Ask us for this one specifically; it is the same key that already guards our internal prompt-editing endpoints (`/api/admin/prompts/*`). On your side, store it under whatever variable name your own system already uses (e.g. `ADMIN_API_KEY`) — the name is yours to pick, only the value has to match ours exactly.
+- Also accepted, as an alias: `x-crm-bucky-api-key: <key>` — the same key, raw, no `Bearer ` prefix. Use whichever your integration already sends; both are checked on every request and either one is enough.
 - `Content-Type: application/json`, UTF-8, on every `POST`/`PUT`.
 - If the key is missing or wrong: `401 {"detail": "Unauthorized"}`.
 - If our server has no admin key configured at all (should never happen in production): `503`.
@@ -78,7 +78,7 @@ What it does: inserts a new offer, generates its `id`, returns the full object. 
 **Request:**
 ```bash
 curl -s -X POST "$BUCKY_API_URL/api/admin/offers" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d '{
     "name": "₹2,500 Bungee Combo",
     "body": "*54M or 85M Bungee* + *12 km River Rafting FREE*\n- Bungee video included\n- Transport from Rishikesh",
@@ -129,7 +129,7 @@ What it does: replaces the offer's content (every field in section 3 except `id`
 
 ```bash
 curl -s -X PUT "$BUCKY_API_URL/api/admin/offers/2-500-bungee-combo-f3a9c1" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d '{"name": "₹2,500 Bungee Combo", "body": "Updated text...", "tags": ["bungee", "rafting"], "by": "Annu"}'
 ```
 
@@ -143,7 +143,7 @@ Optional query param `?status=running` (or `starts_later` / `ended` / `switched_
 
 ```bash
 curl -s "$BUCKY_API_URL/api/admin/offers?status=running" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY"
+  -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 ```json
 { "offers": [ { "id": "...", "name": "...", "status": "running", "...": "..." } ] }
@@ -154,7 +154,7 @@ curl -s "$BUCKY_API_URL/api/admin/offers?status=running" \
 
 ```bash
 curl -s "$BUCKY_API_URL/api/admin/offers/2-500-bungee-combo-f3a9c1" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY"
+  -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 Same object shape as 5.1. `404 {"detail": "no such offer"}` if unknown.
 
@@ -170,7 +170,7 @@ What it does: the "Switched off" toggle in your dashboard. **Never deletes anyth
 
 ```bash
 curl -s -X POST "$BUCKY_API_URL/api/admin/offers/2-500-bungee-combo-f3a9c1/active" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d '{"active": false, "by": "Annu"}'
 ```
 Returns the offer with `"status": "switched_off"`. `404` if unknown.
@@ -183,7 +183,7 @@ What it does: every version `PUT`/`rollback` has retired, most recent first — 
 
 ```bash
 curl -s "$BUCKY_API_URL/api/admin/offers/2-500-bungee-combo-f3a9c1/history" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY"
+  -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 ```json
 { "history": [
@@ -201,7 +201,7 @@ What it does: that history entry becomes live again (restoring its full content,
 
 ```bash
 curl -s -X POST "$BUCKY_API_URL/api/admin/offers/2-500-bungee-combo-f3a9c1/rollback/7" \
-  -H "Authorization: Bearer $BUCKY_ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d '{"by": "Annu"}'
 ```
 Body: just `{"by": "..."}`, optional. Returns the restored offer (shape as 5.1). `404 {"detail": "no such offer or history entry"}` if either id is wrong.
@@ -225,7 +225,7 @@ There is no idempotency key on these endpoints (unlike `/api/v2/feedback`) — a
 
 ## 7. Suggested order to build and test this
 
-1. Get the `BUCKY_ADMIN_API_KEY` from us (not the chat key you already have).
+1. Get the admin key from us (not the chat key you already have) — store it under whatever name your own system uses.
 2. Build "Add offer" against 5.1, show the returned `id` and `status` in your table.
 3. Build the tab filters against 5.3 (`?status=...`).
 4. Build "Edit" (5.2) and "Switch off" (5.5) on an existing row.
