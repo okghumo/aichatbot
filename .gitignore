@@ -58,5 +58,6 @@ data_scraping_india_adventure_sports/
 # Local planning/research docs, not for commit
 DATA_COLLECTION_PLAN.md
 backend/data/chat_playbook.md
+FOLLOWUP_CRM.md
 
 backend/data/bucky.db*

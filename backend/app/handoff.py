@@ -118,7 +118,8 @@ _IDENTITY_QUESTION = re.compile(
 
 _BACKSTOP = [
     ("payment_issue", re.compile(
-        r"refund|charged twice|payment (failed|issue|problem)|money (deducted|debited)|"
+        r"refund|charged twice|payment (failed|issue|problem)|"
+        r"(?:money|amount) (?:(?:got|has been|is|was|been) )?(?:deducted|debited)|"
         r"paise? (kat|cut|deduct)|payment nahi", re.I)),
     # Narrow on purpose: a bare "terrible" / "worst" shows up in casual lines ("worst case if it rains?").
     ("complaint", re.compile(

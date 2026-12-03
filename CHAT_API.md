@@ -710,24 +710,27 @@ message. Treat it like any other `error`: retry.
 The bot cannot message a customer on its own. The CRM keeps the timers and the sending, and asks the bot
 for the text when a timer fires. Same `Authorization: Bearer <CHAT_API_KEY>` as `/api/v2/chat`.
 
-**Schedule** (minutes of silence after the bot's last message, `FOLLOWUP_SCHEDULE_MINUTES`, default
-`15,60,360,1440`): follow-up 1 at 15 min, 2 at 1 h, 3 at 6 h, 4 at 1 day.
+**Schedule** (minutes of silence after the bot's last reply, `FOLLOWUP_SCHEDULE_MINUTES`, default
+`15,360`): two follow-ups, at 15 minutes and 6 hours.
 
-Request: `{"messages": [...full chat so far...], "session_id": "...", "attempt": 1}` (`attempt` 1 to 4).
+Request: `messages` (1 to 200, oldest first; send at least the last 30), `session_id`, `attempt`
+(1 = first), and the CRM's own flags `opted_out`, `booked`, `human_handoff`.
 
 Response (HTTP 200, errors in-band):
 
 | Field | Meaning |
 |---|---|
 | `send` | `true`: send `reply`. `false`: send nothing. |
-| `reply` | The follow-up text (no emoji, no prices). |
-| `next_in_minutes` | Wait this long, then ask for the next follow-up. `null` after the last one. |
-| `template_required` | `true` when the follow-up is due 23 h or more after the bot's last message, which is outside WhatsApp's 24 h free-text window. Send an approved template (use `reply` as its text). |
-| `skip_reason` | `customer_replied`, `opted_out` (customer wrote stop / not interested), `sequence_finished`, `no_customer_message`. |
-| `error` | `followup_failed` or `empty_reply`: send nothing, retry later. |
+| `reply` | One short, polite line (no emoji, no prices). |
+| `attempt`, `total` | This follow-up and how many are scheduled. |
+| `next_in_minutes` | Wait this long, then ask for the next follow-up. `null` = none. |
+| `template_required` | `true` when due 23 h or more after the bot's last reply: send an approved WhatsApp template instead. |
+| `skip_reason` | `opted_out`, `booked`, `needs_human`, `sequence_finished`, `no_customer_message`, `customer_replied`. |
+| `handoff_reason` | With `needs_human`, why the customer's own words triggered it. |
+| `error` | `followup_failed`, `empty_reply` or `repeated_question`: send nothing, retry once later. |
 
-CRM rules: cancel the pending timers as soon as the customer replies, a human takes over the chat, or a
-booking is made. Never send a follow-up to a chat where `opted_out` was returned.
+CRM rules: cancel pending timers as soon as the customer replies, opts out, books, or a person takes
+over. The text checks catch only part of this, so always send the flags.
 
 ### 12.10 Test deployment notes (Render free tier)
 
