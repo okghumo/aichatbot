@@ -156,6 +156,29 @@ def test_summarize_idle_sessions_pushes_webhook_and_still_marks_summarized(monke
     assert fake_redis._data["session:s1"]["summarized"] == "true"
 
 
+def test_summarize_idle_sessions_skips_golden_test_chats(monkeypatch, tmp_path):
+    monkeypatch.setattr(dashboard, "SUMMARIES_FILE", tmp_path / "session_summaries.json")
+    fake_redis = FakeRedis({
+        "session:golden-abc": {
+            "messages": json.dumps([{"role": "user", "content": "bungee price?"}]),
+            "message_count": "1",
+            "last_activity": "1000.0",
+        },
+    })
+    monkeypatch.setattr(session_store, "redis_client", fake_redis)
+    monkeypatch.setattr(session_store, "find_idle_sessions", lambda idle_seconds: _async_list(["golden-abc"]))
+
+    async def must_not_run(messages):
+        raise AssertionError("test chats must not cost a summary call")
+
+    monkeypatch.setattr(dashboard, "_generate_summary", must_not_run)
+
+    _run(dashboard.summarize_idle_sessions())
+
+    assert dashboard.list_summaries() == []
+    assert fake_redis._data["session:golden-abc"]["summarized"] == "true"
+
+
 def test_summarize_idle_sessions_skips_empty_transcript(monkeypatch, tmp_path):
     monkeypatch.setattr(dashboard, "SUMMARIES_FILE", tmp_path / "session_summaries.json")
     fake_redis = FakeRedis({

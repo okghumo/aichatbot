@@ -19,6 +19,13 @@ COPY app ./app
 COPY data ./data
 COPY scripts ./scripts
 
+# Which commit and branch built this image, reported by /api/health. Kept after the slow layers so
+# a new commit does not reinstall dependencies.
+ARG GIT_SHA=unknown
+ARG GIT_BRANCH=unknown
+ENV GIT_SHA=$GIT_SHA GIT_BRANCH=$GIT_BRANCH
+LABEL org.opencontainers.image.revision=$GIT_SHA com.bucketlistt.branch=$GIT_BRANCH
+
 ENV PORT=8000
 EXPOSE 8000
 

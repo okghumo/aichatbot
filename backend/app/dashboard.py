@@ -236,6 +236,9 @@ def get_summary(session_id: str) -> dict | None:
     return None
 
 
+TEST_SESSION_PREFIX = "golden-"   # the Agent Console's post-deploy test chats
+
+
 async def summarize_idle_sessions() -> int:
     """One scan pass: summarize every session idle past the threshold.
     Returns how many were summarized (used by tests / logging).
@@ -243,6 +246,9 @@ async def summarize_idle_sessions() -> int:
     idle_ids = await session_store.find_idle_sessions(settings.idle_summary_minutes * 60)
     for session_id in idle_ids:
         try:
+            if session_id.startswith(TEST_SESSION_PREFIX):
+                await session_store.mark_summarized(session_id)   # a test chat, not a customer
+                continue
             data = await session_store.get_session_data(session_id)
             if not data or not data.get("messages"):
                 await session_store.mark_summarized(session_id)

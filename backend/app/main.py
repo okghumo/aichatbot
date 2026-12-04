@@ -4,6 +4,7 @@ logic lives in app.llm / app.tools.
 import asyncio
 import hmac
 import logging
+import os
 import uuid
 from contextlib import asynccontextmanager
 
@@ -100,8 +101,9 @@ app.add_middleware(
 
 @app.get("/api/health")
 def health() -> dict:
-    """Liveness/readiness probe reporting the currently configured model."""
-    return {"status": "ok", "model": settings.llm_model}
+    """Liveness/readiness probe: the configured model, and the commit and branch the image was built from."""
+    return {"status": "ok", "model": settings.llm_model,
+            "commit": os.getenv("GIT_SHA", "unknown"), "branch": os.getenv("GIT_BRANCH", "unknown")}
 
 
 @app.post("/api/chat")

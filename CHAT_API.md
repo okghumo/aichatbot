@@ -35,7 +35,7 @@ Local dev: `http://localhost:8000`
 
 | Method | Path | Purpose | Auth | Rate limited |
 |---|---|---|---|---|
-| `GET` | `/api/health` | Liveness probe, returns configured model | none | no |
+| `GET` | `/api/health` | Liveness probe: model, commit and branch | none | no |
 | `POST` | `/api/v2/chat` | **CRM/WhatsApp endpoint:** one JSON reply, handoff and cap flags, idempotent retries | Bearer `CHAT_API_KEY` (required) | yes, 20/min/IP, **skipped with a valid key** |
 | `POST` | `/api/v2/chat/stream` | Same as v2 but streamed (SSE): status and text chunks, then one final frame with the full v2 fields | Bearer `CHAT_API_KEY` (required) | same as v2 |
 | `POST` | `/api/chat` | Send conversation, receive streamed answer (SSE) | Bearer `CHAT_API_KEY` if configured | yes, 20/min/IP, skipped with a valid key |
@@ -353,11 +353,12 @@ Upstream LLM provider limits also apply and surface as the in-band error in §3.
 
 ```bash
 curl https://chatbot.bucketlistt.com/api/health
-# {"status":"ok","model":"anthropic/claude-sonnet-5-5"}
+# {"status":"ok","model":"anthropic/claude-sonnet-5-5","commit":"<full commit id>","branch":"<branch>"}
 ```
 
 Returns `200` whenever the process is up. It does **not** check Redis, Weaviate, the MCP server
-or ClamAV.
+or ClamAV. `commit` and `branch` say what built the running image; both are `unknown` if the
+build did not pass `GIT_SHA` and `GIT_BRANCH`.
 
 ---
 
@@ -373,6 +374,8 @@ Not needed for WhatsApp chat. Requires `Authorization: Bearer <DASHBOARD_API_KEY
 Errors: `503` if `DASHBOARD_API_KEY` is unset (feature off), `401` on wrong/missing token,
 `404` if the session has no summary yet (summaries are generated after `IDLE_SUMMARY_MINUTES`,
 default 15, of inactivity). Full schema and the push webhook are in `SUMMARY_WEBHOOK_API.md`.
+
+Sessions whose `session_id` starts with `golden-` are test chats: they are never summarized or pushed.
 
 ---
 
