@@ -375,7 +375,7 @@ Errors: `503` if `DASHBOARD_API_KEY` is unset (feature off), `401` on wrong/miss
 `404` if the session has no summary yet (summaries are generated after `IDLE_SUMMARY_MINUTES`,
 default 15, of inactivity). Full schema and the push webhook are in `SUMMARY_WEBHOOK_API.md`.
 
-Sessions whose `session_id` starts with `golden-` are test chats: they are never summarized or pushed.
+Sessions whose `session_id` starts with `golden-` (or `partner-golden-`, for the partner key) are test chats: they are never summarized or pushed.
 
 ---
 

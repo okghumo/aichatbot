@@ -1,6 +1,8 @@
 import asyncio
 import json
 
+import pytest
+
 from app import dashboard, session_store
 from conftest import FakeRedis
 
@@ -156,17 +158,18 @@ def test_summarize_idle_sessions_pushes_webhook_and_still_marks_summarized(monke
     assert fake_redis._data["session:s1"]["summarized"] == "true"
 
 
-def test_summarize_idle_sessions_skips_golden_test_chats(monkeypatch, tmp_path):
+@pytest.mark.parametrize("session_id", ["golden-abc", "partner-golden-abc"])
+def test_summarize_idle_sessions_skips_golden_test_chats(monkeypatch, tmp_path, session_id):
     monkeypatch.setattr(dashboard, "SUMMARIES_FILE", tmp_path / "session_summaries.json")
     fake_redis = FakeRedis({
-        "session:golden-abc": {
+        f"session:{session_id}": {
             "messages": json.dumps([{"role": "user", "content": "bungee price?"}]),
             "message_count": "1",
             "last_activity": "1000.0",
         },
     })
     monkeypatch.setattr(session_store, "redis_client", fake_redis)
-    monkeypatch.setattr(session_store, "find_idle_sessions", lambda idle_seconds: _async_list(["golden-abc"]))
+    monkeypatch.setattr(session_store, "find_idle_sessions", lambda idle_seconds: _async_list([session_id]))
 
     async def must_not_run(messages):
         raise AssertionError("test chats must not cost a summary call")
@@ -176,7 +179,7 @@ def test_summarize_idle_sessions_skips_golden_test_chats(monkeypatch, tmp_path):
     _run(dashboard.summarize_idle_sessions())
 
     assert dashboard.list_summaries() == []
-    assert fake_redis._data["session:golden-abc"]["summarized"] == "true"
+    assert fake_redis._data[f"session:{session_id}"]["summarized"] == "true"
 
 
 def test_summarize_idle_sessions_skips_empty_transcript(monkeypatch, tmp_path):

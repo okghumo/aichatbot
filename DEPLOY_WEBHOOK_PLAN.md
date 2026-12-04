@@ -6,8 +6,8 @@ sessions, and `/api/health` reports the running `commit` and `branch`. The serve
 webhook itself are still proposals.
 
 **Update 2026-12-04:** the dashboard developer answered many of our questions (section 11). The dashboard's
-production URL does not exist yet, because the dashboard is not deployed. **One conflict blocks golden tests**
-(section 11.1).
+production URL does not exist yet, because the dashboard is not deployed. The partner key and `golden-` prefix
+conflict is fixed in our code, **not yet deployed**; the dashboard must send `partner-golden-` ids (section 11.1).
 
 Checked on 2026-12-04 against Bucky's code (commit `5afb012`) and the live server. The server was running
 branch `feat/ai-suggested-prompt-changes`, not `main`. The dashboard's own code
@@ -384,13 +384,12 @@ Must have:
 
 - [ ] Accept a server-side deploy script as a valid caller, not only CI.
 - [ ] Fix the example (section 5, items 1 and 2).
-- [ ] For every test run, send a new `session_id` starting `golden-` and a new `request_id`.
+- [ ] For every test run, send a new `session_id` starting `partner-golden-` (partner key) and a new `request_id`.
 - [ ] Send `channel: "whatsapp"`.
 - [ ] Mark a test as failed on non-null `error`, `session_capped: true`, any non-200 status or timeout.
 - [ ] Show `handoff` and `handoff_reason` with each answer.
 - [ ] Allow at least 60 seconds per test and run tests one at a time.
 - [ ] Show the branch with each version, ideally as its own `branch` field.
-- [ ] Resolve the key and `golden-` prefix conflict (section 11.1). They use the partner key.
 - [ ] Keep real customer names, numbers and chat text out of golden questions.
 
 Should have:
@@ -404,7 +403,8 @@ Should have:
 ### Our side
 
 - [ ] Get the dashboard URL (waiting: dashboard not deployed yet) and secret; store them on the server as in section 6.
-- [ ] Fix the `golden-` prefix conflict (section 11.1).
+- [x] Skip summaries for `partner-golden-` ids (section 11.1).
+- [ ] Deploy that change, then ask the dashboard to use the prefix.
 - [ ] Block the CI deploy from overwriting a non-`main` server (6.2).
 - [x] Skip session summaries for ids starting `golden-` (deployed).
 - [x] Add the build stamp to the Dockerfile and `/api/health` (deployed).
@@ -468,7 +468,7 @@ B6. If we add a staging server later, can you handle a second environment with i
 > call it from a server-side script as the last deploy step instead of GitHub Actions. Note that our server may run any branch, so we will report `branch-name@commit` as the
 > version; a separate `branch` field would be better. Before we wire it up,
 > please send the dashboard URL and share the secret privately, and make sure golden tests use a new
-> `golden-` session id and request id on every run and treat a non-null `error` as a failure. Also, please
+> `partner-golden-` session id and request id on every run and treat a non-null `error` as a failure. Also, please
 > change the GitHub Actions example so the commit message is not placed directly in the shell command.
 > Our full list of questions is in section 9.
 
@@ -477,20 +477,20 @@ B6. If we add a staging server later, can you handle a second environment with i
 Recorded from the reply as passed to us. The part we received starts at question 6. The dashboard's code was
 not checked. Numbers refer to section 9.
 
-### 11.1 Conflict to resolve: partner key and `golden-` prefix
+### 11.1 Partner key and `golden-` prefix
 
 The dashboard chats with Bucky using our **partner** key (answer 23). Bucky's code then:
 
 - **rejects** a `session_id` that does not start with `partner-` (HTTP `422`), so a `golden-...` id fails;
-- skips summaries only for ids that **start** with `golden-`, so a `partner-golden-...` id works for chat but
-  is summarised like a real customer conversation.
+- on the live build (`5a645e1`), skips summaries only for ids that **start** with `golden-`, so a
+  `partner-golden-...` id works for chat but is summarised like a real customer conversation.
 
 | Fix | What changes | Trade-off |
 |---|---|---|
-| A (recommended) | Bucky also skips ids starting `partner-golden-`; the dashboard sends that prefix | Small code change and a deploy on our side; the dashboard keeps the limited key |
+| A (**chosen**) | Bucky also skips ids starting `partner-golden-`; the dashboard sends that prefix | Small code change and a deploy on our side; the dashboard keeps the limited key |
 | B | Give the dashboard `CHAT_API_KEY`; it sends `golden-...` | No code change; the dashboard gets the wider key, shared with live CRM traffic |
 
-Neither is done yet.
+Fix A is made in the code but **not deployed yet**. The dashboard must send `partner-golden-<random>`.
 
 ### 11.2 Answers
 
@@ -508,7 +508,7 @@ Neither is done yet.
 | 11-22 | Golden tests | Single message only, no multi-turn. One question with a fresh `session_id` and `request_id` per case per run. `channel: "whatsapp"`. Run one at a time, never in parallel. No language or region tags. Results kept with no expiry. Admin role (`tests.manage`) adds and edits questions; `tests.view` reads results. Staff judge pass or fail by reading; nothing is automatic |
 | 23 | Which Bucky key | `BUCKY_CHAT_API_KEY`, which they describe as our partner `/api/v2/chat` key, separate from `DASHBOARD_API_KEY` and `ADMIN_API_KEY` |
 
-They say our "must have" list is mostly met, except for the `golden-` prefix conflict.
+They say our "must have" list is mostly met, except for the `golden-` prefix conflict (see 11.1).
 
 ### 11.3 Still open
 
