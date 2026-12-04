@@ -41,12 +41,21 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def chat_caller(request: Request) -> str | None:
+    """Whose Bearer key this is: "crm" (CHAT_API_KEY, every keyed endpoint), "partner"
+    (PARTNER_API_KEY, chat endpoints only) or None."""
+    supplied = request.headers.get("authorization", "").encode()
+    if settings.chat_api_key and hmac.compare_digest(supplied, f"Bearer {settings.chat_api_key}".encode()):
+        return "crm"
+    if (settings.partner_api_key and request.url.path in CHAT_PATHS
+            and hmac.compare_digest(supplied, f"Bearer {settings.partner_api_key}".encode())):
+        return "partner"
+    return None
+
+
 def has_valid_chat_key(request: Request) -> bool:
-    """True if CHAT_API_KEY is configured and the request's Bearer token matches it."""
-    if not settings.chat_api_key:
-        return False
-    supplied = request.headers.get("authorization", "")
-    return hmac.compare_digest(supplied.encode(), f"Bearer {settings.chat_api_key}".encode())
+    """True if the request carries a key that is valid for its path."""
+    return chat_caller(request) is not None
 
 
 def _sweep(now: float) -> None:
@@ -74,9 +83,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path not in CHAT_PATHS:
             return await call_next(request)
 
-        if has_valid_chat_key(request):
-            # Not per-IP limited (the gateway is one IP), but capped in total to bound LLM spend.
-            if KEY_LIMIT_PER_MINUTE and _over_limit(_KEY_BUCKET, KEY_LIMIT_PER_MINUTE):
+        if caller := chat_caller(request):
+            # Not per-IP limited (the gateway is one IP), but capped per key to bound LLM spend.
+            if KEY_LIMIT_PER_MINUTE and _over_limit(f"{_KEY_BUCKET}{caller}", KEY_LIMIT_PER_MINUTE):
                 logger.warning("Valid-key request ceiling hit (%d per 60s)", KEY_LIMIT_PER_MINUTE)
                 return JSONResponse({"detail": "Too many requests. Please slow down."}, status_code=429)
             return await call_next(request)

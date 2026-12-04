@@ -19,6 +19,8 @@ Key settings:
                              hands off to a human instead of calling the LLM, default 25
     CHAT_API_KEY           — optional; when set, POST /api/chat and /api/session/user-info need
                              `Authorization: Bearer <key>`, and valid-key calls skip the rate limit
+    PARTNER_API_KEY        — optional second key for another website: chat endpoints only, session_id
+                             must start with "partner-"
     CHAT_LIMIT_PER_MINUTE  — per-IP /api/chat limit for callers without a valid key, default 20
     CHAT_KEY_LIMIT_PER_MINUTE — combined limit for all requests with a valid key, default 120 (0 = off)
     TRUSTED_PROXY_HOPS     — reverse proxies appending to X-Forwarded-For, default 1 (client IP is
@@ -76,6 +78,9 @@ class Settings(BaseSettings):
     # Set it on a dedicated deployment to require `Authorization: Bearer <key>`;
     # requests carrying a valid key also skip the per-IP rate limit.
     chat_api_key: str = ""
+    # A second key for another website: /api/chat and /api/v2/chat[/stream] only, with its own
+    # rate-limit bucket; its session_ids must start with "partner-". Blank = off.
+    partner_api_key: str = ""
     chat_limit_per_minute: int = 20          # per-IP, requests without a valid key
     # Ceiling on ALL requests carrying a valid key combined, so a leaked key can't
     # run up an unbounded LLM bill. 0 = off. Generous: the CRM sends ~1 call per customer message.

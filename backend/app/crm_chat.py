@@ -23,7 +23,7 @@ from app.emoji_limit import limit_emojis
 from app.handoff import detect_handoff, strip_ticket_numbers
 from app.llm import stream_chat_response
 from app.price_overview import price_overview_text
-from app.rate_limit import has_valid_chat_key
+from app.rate_limit import chat_caller, has_valid_chat_key
 from app.schemas import ChatRequest
 
 logger = logging.getLogger(__name__)
@@ -115,6 +115,17 @@ def _require_key(http_request: Request) -> None:
         raise HTTPException(401, "Unauthorized")
 
 
+def _session_id(request: ChatRequest, http_request: Request) -> str:
+    """The partner key gets its own session namespace, so it can never touch a CRM chat's
+    stored state or replayed replies."""
+    prefix = "partner-" if chat_caller(http_request) == "partner" else ""
+    if not request.session_id:
+        return f"{prefix}{uuid.uuid4()}"
+    if not request.session_id.startswith(prefix):
+        raise HTTPException(422, f"session_id must start with '{prefix}'")
+    return request.session_id
+
+
 def _make_result(request: ChatRequest, session_id: str, parts: list[str], error: str | None,
                  capped: bool, handoff_state: dict) -> ChatV2Response:
     """Turn what stream_chat_response produced into the v2 response (shared by JSON and stream)."""
@@ -158,7 +169,7 @@ async def chat_v2_stream(request: ChatRequest, http_request: Request) -> Streami
     use the JSON endpoint when you need replay protection.
     """
     _require_key(http_request)
-    session_id = request.session_id or str(uuid.uuid4())
+    session_id = _session_id(request, http_request)
     logger.info("POST /api/v2/chat/stream — %d messages, session=%s", len(request.messages), mask_session_id(session_id))
 
     async def frames():
@@ -192,7 +203,7 @@ async def chat_v2_stream(request: ChatRequest, http_request: Request) -> Streami
 async def chat_v2(request: ChatRequest, http_request: Request, response: Response) -> ChatV2Response:
     _require_key(http_request)
 
-    session_id = request.session_id or str(uuid.uuid4())
+    session_id = _session_id(request, http_request)
     key = f"idem:v2:{session_id}:{request.request_id}" if request.request_id else None
     state, stored = await _claim(key)
     if state == "inflight":
