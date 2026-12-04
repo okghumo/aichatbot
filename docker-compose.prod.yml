@@ -23,7 +23,12 @@ services:
       - clamav_data:/var/lib/clamav
     restart: unless-stopped
 
+  # Knowledge search (RAG) is switched off: the bot answers from the knowledge base and live catalogue
+  # tools. The "rag" profile keeps this service from starting; its data volume is kept. To switch it back
+  # on: refill the data, pin weaviate-client below 4.25 (4.25 needs server 1.32+) or upgrade this image,
+  # remove `profiles`, restore WEAVIATE_URL and the backend's depends_on entry.
   weaviate:
+    profiles: ["rag"]
     image: semitechnologies/weaviate:1.27.0
     environment:
       QUERY_DEFAULTS_LIMIT: 25
@@ -51,7 +56,7 @@ services:
     image: ghcr.io/okghumo/aichatbot-backend:latest
     env_file: ./backend/.env
     environment:
-      WEAVIATE_URL: http://weaviate:8080
+      WEAVIATE_URL: ""   # empty = knowledge search off, even if backend/.env sets it
       REDIS_URL: redis://redis:6379/0
       CLAMD_HOST: clamav
       CLAMD_PORT: 3310
@@ -70,7 +75,6 @@ services:
     expose:
       - "8000"
     depends_on:
-      - weaviate
       - redis
       - clamav
     restart: unless-stopped
