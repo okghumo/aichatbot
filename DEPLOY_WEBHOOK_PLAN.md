@@ -7,7 +7,7 @@ webhook itself are still proposals.
 
 **Update 2026-12-04:** the dashboard developer answered many of our questions (section 11). The dashboard's
 production URL does not exist yet, because the dashboard is not deployed. The partner key and `golden-` prefix
-conflict is fixed in our code, **not yet deployed**; the dashboard must send `partner-golden-` ids (section 11.1).
+conflict is fixed and deployed (`cb744ba`); the dashboard must send `partner-golden-` ids (section 11.1).
 
 Checked on 2026-12-04 against Bucky's code (commit `5afb012`) and the live server. The server was running
 branch `feat/ai-suggested-prompt-changes`, not `main`. The dashboard's own code
@@ -404,7 +404,8 @@ Should have:
 
 - [ ] Get the dashboard URL (waiting: dashboard not deployed yet) and secret; store them on the server as in section 6.
 - [x] Skip summaries for `partner-golden-` ids (section 11.1).
-- [ ] Deploy that change, then ask the dashboard to use the prefix.
+- [x] Deploy that change (`cb744ba`, 2026-12-04).
+- [ ] Ask the dashboard to use the prefix.
 - [ ] Block the CI deploy from overwriting a non-`main` server (6.2).
 - [x] Skip session summaries for ids starting `golden-` (deployed).
 - [x] Add the build stamp to the Dockerfile and `/api/health` (deployed).
@@ -482,7 +483,7 @@ not checked. Numbers refer to section 9.
 The dashboard chats with Bucky using our **partner** key (answer 23). Bucky's code then:
 
 - **rejects** a `session_id` that does not start with `partner-` (HTTP `422`), so a `golden-...` id fails;
-- on the live build (`5a645e1`), skips summaries only for ids that **start** with `golden-`, so a
+- before commit `cb744ba`, skipped summaries only for ids that **start** with `golden-`, so a
   `partner-golden-...` id works for chat but is summarised like a real customer conversation.
 
 | Fix | What changes | Trade-off |
@@ -490,7 +491,7 @@ The dashboard chats with Bucky using our **partner** key (answer 23). Bucky's co
 | A (**chosen**) | Bucky also skips ids starting `partner-golden-`; the dashboard sends that prefix | Small code change and a deploy on our side; the dashboard keeps the limited key |
 | B | Give the dashboard `CHAT_API_KEY`; it sends `golden-...` | No code change; the dashboard gets the wider key, shared with live CRM traffic |
 
-Fix A is made in the code but **not deployed yet**. The dashboard must send `partner-golden-<random>`.
+Fix A is deployed (`cb744ba`). The dashboard must send `partner-golden-<random>`.
 
 ### 11.2 Answers
 
