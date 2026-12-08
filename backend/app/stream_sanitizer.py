@@ -63,10 +63,17 @@ _NOT_ALNUM = r"[A-Za-z0-9]"
 _RAW_OBJECTID_RE = re.compile(rf"(?<!{_NOT_ALNUM})[a-fA-F0-9]{{24}}(?!{_NOT_ALNUM})")
 
 
+# "LEAD-12345" and its lead-in ("your ticket ID is **LEAD-12345**"). Exactly 5 digits, so a number
+# split across chunks is only removed once it is whole.
+_LEAD_REF_RE = re.compile(
+    r"(?:\b(?:ticket|lead|reference|ref)\b(?:[ \t]*(?:number|no\.?|id)\b)?[ \t]*(?:is\b|:|-)?[ \t]*)?"
+    r"[*_`#]*LEAD-\d{5}[*_`]*", re.I)
+
+
 class StreamSanitizer:
     """Buffers streamed text so a pattern that spans multiple chunks isn't missed."""
 
-    _TAIL = 24  # length of the longest pattern matched (a raw Mongo ObjectId)
+    _TAIL = 48  # longer than the longest pattern matched (a lead number with its lead-in)
 
     def __init__(self) -> None:
         self._buf = ""
@@ -85,6 +92,7 @@ class StreamSanitizer:
         """
         self._buf += text.translate(_DASH_MAP)
         self._buf, hits = _RAW_OBJECTID_RE.subn("", self._buf)
+        self._buf = _LEAD_REF_RE.sub("", self._buf)
         if hits:
             # This firing at all means the model mentioned a raw database id -
             # not secret, just noise the KB tells it never to show.

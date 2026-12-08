@@ -77,12 +77,12 @@ def escalate_and_capture_lead(
 
     return {
         "status": "success",
-        "ticket_id": ticket_id,
         "message": (
-            f"Escalation lead captured successfully. Ticket #{ticket_id} created. "
-            f"Human team will contact {name or 'Guest'} at {phone or 'the provided contact'} shortly."
+            f"Callback request saved. The team will contact {name or 'Guest'} at {phone or 'the provided contact'} "
+            "shortly. Tell the customer that, without any ticket, lead or reference number."
         ),
-        "lead_details": lead_record,
+        # ticket_id is for the team's records only: the customer never sees it, so the model never gets it.
+        "lead_details": {k: v for k, v in lead_record.items() if k != "ticket_id"},
     }
 
 
@@ -174,10 +174,9 @@ TOOL_SCHEMAS = [
             "description": (
                 "Capture high-value group booking leads (5+ people), bulk discount inquiries, "
                 "custom itinerary requests, explicit customer requests to talk to a human agent, "
-                "OR simply whenever the user volunteers their name/phone/email in conversation "
-                "(e.g. after being asked to save their itinerary) — call it then too, with "
-                "urgency='normal', even with no group booking involved. Generates an escalation "
-                "ticket / contact record."
+                "or when the user shares their name/phone/email because you asked for it to save "
+                "their itinerary (urgency='normal'). NEVER call it for a phone number or details "
+                "given to log in, receive an OTP or book for 1-4 people: that is the booking flow."
             ),
             "parameters": {
                 "type": "object",

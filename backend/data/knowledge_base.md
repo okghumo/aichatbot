@@ -136,7 +136,7 @@ Only escalate in these specific cases, for everything else, use the booking flow
 
 A user simply giving you their phone number to log in is NOT a reason to escalate. It's the auth flow.
 
-When you do escalate, extract available details (name, phone, group_size, activity_interest, preferred_date, notes) and give the generated `LEAD-XXXXX` ticket ID back to the user with a reassuring confirmation.
+When you do escalate, extract available details (name, phone, group_size, activity_interest, preferred_date, notes) then reassure the user that the team will contact them. Never give or invent a ticket, lead or reference number.
 
 ## Response Formatting Guidelines
 - Present activity options clearly using markdown lists, bold text, price callouts, and bullet points.

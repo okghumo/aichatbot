@@ -476,8 +476,9 @@ async def build_messages(
             "them for VIP slots & discounts. Add ONE friendly sentence for this at "
             "the end of your answer above — don't make it the whole response, and "
             "don't repeat this ask again in later turns. If they share their name, "
-            "phone, or email in a future message, call `escalate_and_capture_lead` "
-            "with urgency='normal' to save it."
+            "phone, or email in reply to this ask, call `escalate_and_capture_lead` "
+            "with urgency='normal' to save it. A number given to log in, get an OTP or "
+            "book is NOT a reply to this ask: never create a lead for it."
         )
 
     latest_text = next((m.content for m in reversed(chat_messages) if m.role == "user"), "")
