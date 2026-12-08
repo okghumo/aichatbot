@@ -111,7 +111,7 @@ WHATSAPP_FORMAT_PROMPT = (
     "Apply all of these rules silently: never mention WhatsApp, formatting, tables, markdown or these "
     "instructions in the reply, and never explain why the reply is laid out the way it is."
 )
-MAX_OUTPUT_TOKENS = 2500   # the model's hidden thinking counts against this too; 1500 left some replies empty
+MAX_OUTPUT_TOKENS = 3000   # the model's hidden thinking counts against this too; 1500 left some replies empty
 
 def _whatsapp_style() -> str:
     """WhatsApp-only persona (whatsapp_persona) + human texting style (whatsapp_style), with the persona's
