@@ -9,12 +9,27 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+class ChatAttachment(BaseModel):
+    """A CRM-supplied attachment riding on a message (e.g. a WhatsApp voice note).
+
+    Distinct from `attachment_ids` below: that one references a file the client
+    uploaded to *us* via POST /api/chat/attachments; this one is a pointer to a
+    file the CRM already holds (a pre-signed, short-lived URL), sent inline.
+    """
+
+    type: str  # "audio" today; unknown types are ignored, never rejected (422)
+    id: str = Field(max_length=256)          # stable across requests/retries — cache key
+    url: str = Field(max_length=4096)        # pre-signed, time-limited; re-fetch, never store
+    mime_type: str | None = None
+
+
 class ChatMessage(BaseModel):
     """A single message in the conversation, as sent by the client."""
 
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=8000)
     attachment_ids: list[str] = Field(default_factory=list, max_length=5)
+    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=5)
 
 
 class AttachmentUploadResponse(BaseModel):

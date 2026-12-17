@@ -34,6 +34,7 @@ from app.region import REGION_STYLES, region_from_messages, region_prompt
 from app.retriever import retrieve
 from app.schemas import ChatMessage
 from app.attachments import resolve_attachment
+from app import voice
 from app.flow_guard import is_hard_protected, is_protected_turn
 from app.handoff import (
     BOOKING_DESK_PHONE, GUJARATI_DISCOUNT_PROMPT, HANDOFF_PROMPT, HANDOFF_SCHEMA, HANDOFF_TOOL, HANDOFF_REASONS, asks_gujarati_discount, detect_handoff,
@@ -353,6 +354,29 @@ def _load_base_prompt() -> str:
     return text
 
 
+async def _apply_voice_transcripts(chat_messages: list[ChatMessage]) -> list[ChatMessage]:
+    """Fold each message's audio attachments (CRM voice notes) into its `content` as
+    plain text, for every message in the history — not just the last one. Unlike image/pdf
+    `attachment_ids` (only resolved on the last message; see _resolve_message_content), a
+    transcript is cheap plain text, and earlier turns need it too so later turns still make
+    sense (VOICE_NOTES.md §5: "text, then a voice note, then text: each turn makes sense").
+    """
+    out = []
+    for msg in chat_messages:
+        audio_attachments = [a for a in msg.attachments if a.type == "audio"]
+        if not audio_attachments:
+            out.append(msg)
+            continue
+        transcripts = [t for a in audio_attachments if (t := await voice.transcribe(a))]
+        note = (
+            "[Voice message transcript: " + " ".join(transcripts) + "]"
+            if transcripts
+            else "[Voice message — could not be transcribed]"
+        )
+        out.append(msg.model_copy(update={"content": f"{msg.content}\n{note}"}))
+    return out
+
+
 async def _resolve_message_content(msg: ChatMessage) -> str | list[dict]:
     if not msg.attachment_ids:
         return msg.content
@@ -397,6 +421,9 @@ async def build_messages(
     the ChatMessage role type), so this is the only place a system message
     enters the conversation.
     """
+    if any(a.type == "audio" for m in chat_messages for a in m.attachments):
+        chat_messages = await _apply_voice_transcripts(chat_messages)
+
     base_prompt = _load_base_prompt()
 
     # --- STATIC block: identical across every call, for every user, until the

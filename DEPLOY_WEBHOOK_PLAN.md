@@ -1,5 +1,8 @@
 # Deploy webhook: their plan vs our setup
 
+**Update 2026-12-08:** dashboard URL is `https://aidashboard.bucketlistt.com`. Our server reaches it; the webhook
+answers `503` because `DEPLOY_WEBHOOK_SECRET` is not set on the dashboard yet.
+
 Compares the dashboard team's "Deploy webhook" document with how Bucky is actually built and deployed.
 Implemented, committed (`57f449d`) and deployed on 2026-12-04: Bucky skips summaries for `golden-` test
 sessions, and `/api/health` reports the running `commit` and `branch`. The server scripts, the CI guard and the
@@ -204,7 +207,7 @@ label, so that one is our own.
 
 This makes the commit id and branch name publicly visible. If that is unwanted, put them on a keyed endpoint.
 
-### 6.4 Webhook script (not installed)
+### 6.4 Webhook script (installed 2026-12-08)
 
 Keep both scripts in the server's home folder, **outside the repository**, so switching branches cannot remove
 or change them.
@@ -223,6 +226,7 @@ DEPLOY_WEBHOOK_SECRET=<value from dashboard owner>
 # Usage: ~/notify-dashboard.sh "one line note"
 set -euo pipefail
 . "${WEBHOOK_ENV:-$HOME/.deploy-webhook.env}"
+[ -n "${DEPLOY_WEBHOOK_SECRET:-}" ] || { echo "DEPLOY_WEBHOOK_SECRET is not set; webhook not sent" >&2; exit 1; }
 
 info=""
 for _ in $(seq 1 30); do
@@ -241,14 +245,14 @@ body=$(jq -n --argjson h "$info" --arg n "${1:-}" '
 
 # The secret goes in through stdin so it does not show in the process list.
 printf 'X-Webhook-Secret: %s\n' "$DEPLOY_WEBHOOK_SECRET" |
-  curl -sS --max-time 600 -H @- -H 'Content-Type: application/json' -d "$body" \
+  curl -sS --max-time 60 -H @- -H 'Content-Type: application/json' -d "$body" \
     -w '\nHTTP %{http_code}\n' "$DASHBOARD_URL/api/webhooks/deploy/bucky"
 ```
 
 The dashboard now accepts a `branch` field (section 11), so the script sends it. The branch also stays in
 `version` and `notes`, for example `feat/ai-suggested-prompt-changes@5afb012`.
 
-### 6.5 Deploy script for any branch (not installed)
+### 6.5 Deploy script for any branch (installed 2026-12-08, not yet used)
 
 `~/deploy-bucky.sh`:
 
@@ -409,7 +413,8 @@ Should have:
 - [ ] Block the CI deploy from overwriting a non-`main` server (6.2).
 - [x] Skip session summaries for ids starting `golden-` (deployed).
 - [x] Add the build stamp to the Dockerfile and `/api/health` (deployed).
-- [ ] Install both scripts (6.4, 6.5) and use them for every deploy.
+- [x] Install both scripts (6.4, 6.5) on the server (2026-12-08).
+- [ ] Set the secret, send one test webhook, then use `deploy-bucky.sh` for every deploy.
 - [ ] Agree who adds golden questions and who reads the results after each deploy.
 
 ## 9. Questions for the dashboard developer
