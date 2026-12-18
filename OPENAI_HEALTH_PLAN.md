@@ -203,12 +203,13 @@ Implemented exactly as §3.1–3.2 described, after approval:
   exactly one `openai_outage` alert, and the independence regression test above. Full suite (500 tests)
   passes; pylint clean on both touched files.
 
-**Left out, as flagged as optional in §3.3/§3.4 — neither was part of the approved ask:**
+**Update: §3.3 is now also done** (separately, after an explicit go-ahead) — `retriever.py`'s embedding
+call and Weaviate query now have their own `try/except` blocks, so a dead OpenAI key correctly alerts
+`openai_outage` and a Weaviate failure still alerts `weaviate_down`, instead of one except block
+mislabeling every failure as Weaviate's. Covered by two new tests in `tests/test_retriever.py`.
 
-- **§3.3, the `retriever.py` mislabeling fix (dead OpenAI key → wrongly emailed as `weaviate_down`)
-  was *not* done.** It's still a real, separate bug — RAG failures still misreport OpenAI problems as
-  Weaviate problems — but it touches different, already-working error-handling code than this change, so
-  it was left alone pending an explicit decision. Say the word and we'll do it as its own change.
+**Still left out, as flagged optional in §3.4 — not part of either approved change:**
+
 - **§3.4, a standalone `OPENAI_HEALTH_ENABLED` flag, was *not* added.** The OpenAI check shares
   `LLM_HEALTH_ENABLED` / `LLM_HEALTH_INTERVAL_SECONDS` with the Claude check, per the plan's default —
   no new environment variable needed. If you want to be able to silence the OpenAI check independently

@@ -91,14 +91,21 @@ def retrieve(query: str, top_k: int = 6) -> str:
     if collection is None:
         return ""
 
+    # retrieve() is sync and is called via asyncio.to_thread from llm.py, so there's no running
+    # loop in *this* thread for asyncio.create_task — use the sync notifier entrypoint directly.
+    from app.notifier import send_critical_alert_sync
+
     t_total = time.perf_counter()
+
+    # Embed the query using OpenAI — its own try/except, separate from the Weaviate query below,
+    # so a dead/invalid OPENAI_API_KEY is correctly alerted as "openai_outage", not "weaviate_down".
+    # (Previously both calls shared one except block and every failure was mislabeled as Weaviate's.)
     try:
-        # Embed the query using OpenAI
         t_embed = time.perf_counter()
         # timeout/max_retries: the client's own defaults (600s, retried) mean a
-        # slow-but-not-erroring OpenAI/Weaviate call degrades to "very slow
-        # chat" rather than the except-block's fail-open KB fallback below —
-        # that fallback only fires on an actual exception, not a hang.
+        # slow-but-not-erroring OpenAI call degrades to "very slow chat" rather
+        # than the except-block's fail-open KB fallback below — that fallback
+        # only fires on an actual exception, not a hang.
         oai = openai.OpenAI(api_key=os.environ.get("OPENAI_API_KEY", ""), timeout=5, max_retries=1)
         embedding_response = oai.embeddings.create(
             input=query,
@@ -106,7 +113,12 @@ def retrieve(query: str, top_k: int = 6) -> str:
         )
         query_vector = embedding_response.data[0].embedding
         logger.info("Embedding took %.3fs for query: %s", time.perf_counter() - t_embed, query[:100])
+    except Exception as exc:
+        logger.exception("RAG embedding failed after %.3fs", time.perf_counter() - t_total)
+        send_critical_alert_sync("openai_outage", str(exc), f"RAG embedding call for query: {query}")
+        return ""
 
+    try:
         # Query Weaviate
         t_search = time.perf_counter()
         result = collection.query.near_vector(
@@ -132,9 +144,5 @@ def retrieve(query: str, top_k: int = 6) -> str:
 
     except Exception as exc:
         logger.exception("RAG retrieval failed after %.3fs", time.perf_counter() - t_total)
-        # retrieve() is sync and is called via asyncio.to_thread from llm.py,
-        # so there's no running loop in *this* thread for asyncio.create_task —
-        # use the sync notifier entrypoint directly instead.
-        from app.notifier import send_critical_alert_sync
         send_critical_alert_sync("weaviate_down", str(exc), f"Failed to retrieve context for query: {query}")
         return ""

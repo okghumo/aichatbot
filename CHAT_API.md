@@ -41,11 +41,14 @@ Local dev: `http://localhost:8000`
 | `POST` | `/api/chat` | Send conversation, receive streamed answer (SSE) | Bearer `CHAT_API_KEY` if configured | yes, 20/min/IP, skipped with a valid key |
 | `POST` | `/api/chat/attachments` | Upload one file, get an `attachment_id` | Bearer `CHAT_API_KEY` if configured | no |
 | `POST` | `/api/session/user-info` | Save name/phone/email into a session | Bearer `CHAT_API_KEY` if configured | no |
+| `POST` | `/api/v2/followup` | CRM asks Bucky for follow-up text when a silence timer fires | Bearer `CHAT_API_KEY` (required) | no |
+| `POST` | `/api/v2/feedback` | CRM reports a customer-flagged bad reply, idempotent on `feedback_id` | Bearer `CHAT_API_KEY` (required) | no |
 | `GET` | `/api/admin/session-summaries` | List idle-session summaries | Bearer token | no |
 | `GET` | `/api/admin/session-summaries/{session_id}` | One session summary | Bearer token | no |
 
-The first five are what a chat client needs. The admin endpoints are for the employee dashboard
-(see `SUMMARY_WEBHOOK_API.md`) and are listed in §8 for completeness.
+The first five are what a chat client needs. `/api/v2/followup` and `/api/v2/feedback` are separate,
+optional CRM features with their own dedicated docs (§12.9a and below). The admin endpoints are for
+the employee dashboard (see `SUMMARY_WEBHOOK_API.md`) and are listed in §8 for completeness.
 
 ---
 
@@ -82,8 +85,9 @@ Streams the assistant's reply for the supplied conversation.
 | Field | Type | Required | Constraints | Notes |
 |---|---|---|---|---|
 | `role` | `"user"` \| `"assistant"` | yes | `"system"` is **rejected (422)** | Clients cannot inject a system prompt. |
-| `content` | string | yes | **1 to 8000 chars** | Empty string is rejected. |
-| `attachment_ids` | array of string | no, default `[]` | max **5** items | IDs from `POST /api/chat/attachments`. Only the **last** message's attachments are read by the model. |
+| `content` | string | yes | **1 to 8000 chars** | Empty string is rejected. For a voice note send the literal text `"[Voice message]"` (see `attachments` below), never leave this empty. |
+| `attachment_ids` | array of string | no, default `[]` | max **5** items | IDs from `POST /api/chat/attachments` (files **you uploaded to us** first). Only the **last** message's attachments are read by the model. |
+| `attachments` | array of `ChatAttachment` | no, default `[]` | max **5** items | **CRM-supplied** attachments — a pointer to a file **the CRM already holds** (e.g. a WhatsApp voice note's pre-signed S3 URL), sent inline, no upload step needed. Distinct from `attachment_ids` above. Today only `type: "audio"` is acted on; other types are silently ignored, never 422. Resolved on **every** message in the history, not just the last (a transcript is plain text, cheap to carry everywhere). Full contract, field reference, caching/failure/privacy behavior: see [`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md). |
 
 #### 3.2 `session_id` resolution and cookie
 
@@ -515,7 +519,10 @@ This is configuration only, no code change.
 Same model, knowledge base and tools as `/api/chat`, with a contract built for a server-to-server
 gateway: **one JSON response instead of an SSE stream**, mandatory auth, a human-handoff signal,
 a message-cap flag, and safe retries. Source: `backend/app/crm_chat.py`, `handoff.py`.
-A fuller hand-off letter for the CRM team is in `CRM_INTEGRATION_GUIDE.md`.
+Three more CRM-specific docs go deeper on their own feature than this file does: voice-note
+attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)), follow-ups
+([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)), and flagged-reply feedback
+([`FEEDBACK_API.md`](FEEDBACK_API.md)).
 
 ### 12.1 Request
 
@@ -538,7 +545,7 @@ Content-Type: application/json
 
 | Field | Required | Constraints | Notes |
 |---|---|---|---|
-| `messages` | yes | 1 to 40 items, oldest first | Same `ChatMessage` rules as §3.1 (`role` is `user` or `assistant`, `content` 1 to 8000 chars, up to 5 `attachment_ids`). Human-agent replies go in as `assistant`. Send the customer's text unchanged, including OTP codes and phone numbers. |
+| `messages` | yes | 1 to 40 items, oldest first | Same `ChatMessage` rules as §3.1 (`role` is `user` or `assistant`, `content` 1 to 8000 chars, up to 5 `attachment_ids`, up to 5 `attachments` for voice notes — see §3.1 and [`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)). Human-agent replies go in as `assistant`. Send the customer's text unchanged, including OTP codes and phone numbers. |
 | `session_id` | yes in practice | string | If omitted a random UUID is generated and returned, so you would lose all session state. Use `wa-<E.164>-<n>`. |
 | `request_id` | recommended | max 256 chars | The WhatsApp message id. Enables replay protection (§12.4). |
 | `channel` | no | max 32 chars | Defaults to `whatsapp` here. |
@@ -735,6 +742,14 @@ Response (HTTP 200, errors in-band):
 CRM rules: cancel pending timers as soon as the customer replies, opts out, books, or a person takes
 over. The text checks catch only part of this, so always send the flags.
 
+### 12.9b Reporting a bad reply: `POST /api/v2/feedback`
+
+When a staff member flags a Bucky reply as wrong in your CRM, report it here so it can be reviewed
+(and, if enabled, feeds the prompt-improvement pipeline). Same `Authorization: Bearer <CHAT_API_KEY>`.
+Idempotent on `feedback_id` — a retry with the same id is a no-op, not a duplicate report. Full
+request/response contract, size caps, and the end-to-end review workflow: see
+[`FEEDBACK_API.md`](FEEDBACK_API.md).
+
 ### 12.10 Test deployment notes (Render free tier)
 
 - The service sleeps after 15 minutes without traffic; the first request afterwards can take
@@ -747,7 +762,9 @@ over. The text checks catch only part of this, so always send the flags.
 - **Attachments on v2:** `attachment_ids` on the **last** message are read by v2 exactly as in
   §4. The upload endpoint (`/api/chat/attachments`) needs Redis and a ClamAV daemon; the Render
   test blueprint has no ClamAV, so uploads there return 503 (fail closed). Also note that the
-  upload endpoint does not require `CHAT_API_KEY`.
+  upload endpoint does not require `CHAT_API_KEY`. The newer `attachments` field (voice notes, §3.1)
+  needs no upload step and no ClamAV — it just needs `OPENAI_API_KEY` set on the server for
+  transcription, which the test deployment may or may not have configured.
 - `/docs` and `/openapi.json` are **hidden (404) whenever `CHAT_API_KEY` is set**, unless
   `DOCS_ENABLED=true`. Even when shown, Swagger cannot send the key (no security scheme is
   declared, so no Authorize button). Use curl or Postman.
