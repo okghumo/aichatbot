@@ -1,7 +1,7 @@
 """Hourly LLM liveness check: one 1-token call; if it fails, email the SMTP_TO admins (debounced by notifier).
 
 Checks both LLM keys this app depends on: LLM_MODEL (today: Claude/Anthropic, the main chat model) and,
-if configured, OPENAI_API_KEY (RAG embeddings + voice-note transcription — see OPENAI_HEALTH_PLAN.md).
+if configured, OPENAI_API_KEY (RAG embeddings + voice-note transcription — see backend/SMTP_ALERTS.md).
 Both share this one loop/interval/enable flag rather than getting their own — same alerting plumbing,
 just a second cheap call per tick.
 """
