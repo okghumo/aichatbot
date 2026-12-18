@@ -24,10 +24,21 @@ from app.handoff import detect_handoff, strip_ticket_numbers
 from app.llm import stream_chat_response
 from app.price_overview import price_overview_text
 from app.rate_limit import chat_caller, has_valid_chat_key
+from app.reactions import maybe_react
 from app.schemas import ChatRequest
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# Fire-and-forget reaction calls: a strong reference until each finishes, so the event loop
+# can't garbage-collect it mid-flight (asyncio.create_task keeps no reference of its own).
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _react_in_background(session_id: str, request: ChatRequest) -> None:
+    task = asyncio.create_task(maybe_react(session_id, request.request_id, _last_user_text(request)))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
 
 IDEMPOTENCY_TTL_SECONDS = 600
 IN_FLIGHT_TTL_SECONDS = 120   # > the CRM's 60s timeout, so a crashed request frees its key
@@ -126,6 +137,10 @@ def _session_id(request: ChatRequest, http_request: Request) -> str:
     return request.session_id
 
 
+def _last_user_text(request: ChatRequest) -> str:
+    return next((m.content for m in reversed(request.messages) if m.role == "user"), "")
+
+
 def _make_result(request: ChatRequest, session_id: str, parts: list[str], error: str | None,
                  capped: bool, handoff_state: dict) -> ChatV2Response:
     """Turn what stream_chat_response produced into the v2 response (shared by JSON and stream)."""
@@ -134,7 +149,7 @@ def _make_result(request: ChatRequest, session_id: str, parts: list[str], error:
     if (request.channel or "whatsapp") == "whatsapp" and not fixed:
         reply = _to_whatsapp_strike(reply)
         reply = limit_emojis(reply, [m.content for m in request.messages if m.role == "assistant"])
-    last_user = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
+    last_user = _last_user_text(request)
     # Hitting the message cap now hands off to a human too, instead of leaving the customer
     # in a dead end with no real answer and no escalation (reason "other": it's advisory only,
     # and keeps this a value the CRM already knows how to handle).
@@ -194,6 +209,7 @@ async def chat_v2_stream(request: ChatRequest, http_request: Request) -> Streami
                 yield _sse({"status": payload["status"], "done": False})
         result = _make_result(request, session_id, parts, error, capped, handoff_state)
         await _log_response(result, request)
+        _react_in_background(session_id, request)
         yield _sse({"done": True, **result.model_dump()})
 
     return StreamingResponse(frames(), media_type="text/event-stream")
@@ -230,6 +246,7 @@ async def chat_v2(request: ChatRequest, http_request: Request, response: Respons
 
         result = _make_result(request, session_id, parts, error, capped, handoff_state)
         await _log_response(result, request)
+        _react_in_background(session_id, request)
     except BaseException:
         if state == "new":
             await _store(key, ChatV2Response(session_id=session_id, reply="", error="aborted"))

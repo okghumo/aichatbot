@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     # Ceiling on ALL requests carrying a valid key combined, so a leaked key can't
     # run up an unbounded LLM bill. 0 = off. Generous: the CRM sends ~1 call per customer message.
     chat_key_limit_per_minute: int = 120
+    # Outbound: Bucky -> CRM reaction calls (app/reactions.py), POST {crm_reactions_url}, auth
+    # header x-bucky-api-key: {crm_reactions_api_key}. A different key from chat_api_key above —
+    # that one authenticates the CRM calling us, this one authenticates us calling the CRM.
+    # Blank = feature off (a reaction is never essential, so no reply is ever held up for it).
+    crm_reactions_url: str = ""
+    crm_reactions_api_key: str = ""
     # How many reverse proxies sit in front of the app and append to X-Forwarded-For.
     # The client IP is the entry that many places from the RIGHT (the left side is
     # caller-controlled and spoofable). 0 = ignore the header, use the socket address.
