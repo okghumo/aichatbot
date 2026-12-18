@@ -36,6 +36,10 @@ _background_tasks: set[asyncio.Task] = set()
 
 
 def _react_in_background(session_id: str, request: ChatRequest) -> None:
+    """The CRM reactions endpoint reacts to a WhatsApp message; calling it for a non-WhatsApp
+    (e.g. website widget) request_id has no matching message on the CRM side, so skip those."""
+    if (request.channel or "whatsapp") != "whatsapp":
+        return
     task = asyncio.create_task(maybe_react(session_id, request.request_id, _last_user_text(request)))
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)

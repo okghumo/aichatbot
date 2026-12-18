@@ -27,13 +27,18 @@ THUMBS_UP, HEART, LAUGH, WOW, SAD, PRAY = "👍", "❤️", "😂", "😮", "�
 # something went wrong for them — even while using "lol"/"haha" as a verbal tic, which people
 # do — must never get a laughing or thumbs-up reaction back. SAD is the only non-neutral
 # reaction we send for this; everything else about the message is ignored once this matches.
+#
+# Deliberately NOT in this list: "sorry", "problem", "issue", "wrong", "mistake" — words people
+# use just as politeness or in a neutral question ("sorry, quick question", "is there an issue
+# with UPI?"), not to report something bad happening to them. Only concrete incident/complaint
+# words are here, so this only fires when something actually went wrong.
 _NEGATIVE_RE = re.compile(
-    r"\b(sorry|sad|unfortunate(?:ly)?|bad news|cancell?ed|disappoint(?:ed|ing)|refund|"
+    r"\b(sad|unfortunate(?:ly)?|bad news|cancell?ed|cancel(?:ling|lation)?|disappoint(?:ed|ing)|refund|"
     r"lost|stolen|robbed|scam(?:med)?|cheated|worst|terrible|horrible|awful|ruin(?:ed)?|"
     r"hurt|injur(?:ed|y)|accident|hospital|died|passed away|sick|unwell|broken|stuck|"
     r"stranded|missed (?:my |the )?(?:flight|bus|train|connection)|delay(?:ed)?|"
     r"complain(?:t|ing)?|unacceptable|angry|frustrat(?:ed|ing)|emergency|scared|afraid|"
-    r"worried|problem|issue|wrong|mistake|damaged|wallet|not (?:great|good|happy|okay|ok))\b",
+    r"worried|damaged|wallet|not (?:great|good|happy|okay|ok))\b",
     re.I,
 )
 
@@ -66,14 +71,19 @@ _CYCLE = 3  # of every 3 consecutive customer messages, react to the 1st and 3rd
 
 async def _should_react(session_id: str) -> bool:
     """True on the 1st and 3rd message of every 3-message cycle. No Redis = feature off: a
-    missed reaction is never worth adding a hard dependency for."""
+    missed reaction is never worth adding a hard dependency for.
+
+    Uses INCR, not get-then-set: get-then-set is two round trips, so two customer messages
+    arriving close together (a common WhatsApp pattern — people send several short texts in a
+    burst) can both read the same starting count before either writes back, undercounting and
+    desyncing the 1st/3rd cadence. INCR does the read-and-write as one atomic server-side step."""
     client = session_store.redis_client
     if not client:
         return False
     key = f"reactions:n:{session_id}"
     try:
-        n = int(await client.get(key) or 0) + 1
-        await client.set(key, str(n), ex=settings.session_ttl_seconds)
+        n = await client.incr(key)
+        await client.expire(key, settings.session_ttl_seconds)
     except Exception:  # pylint: disable=broad-except
         logger.exception("Reaction cadence check failed for %s", mask_session_id(session_id))
         return False

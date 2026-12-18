@@ -51,6 +51,10 @@ class FakeRedis:
     async def get(self, key):
         return self._strings.get(key)
 
+    async def incr(self, key):
+        self._strings[key] = str(int(self._strings.get(key, 0)) + 1)
+        return int(self._strings[key])
+
     async def ttl(self, key):
         return self._ttls.get(key) or -1
 

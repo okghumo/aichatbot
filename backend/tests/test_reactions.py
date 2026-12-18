@@ -1,8 +1,11 @@
+import asyncio
+
 import pytest
 from conftest import FakeRedis
 
-from app import reactions, session_store
+from app import crm_chat, reactions, session_store
 from app.config import settings
+from app.schemas import ChatMessage, ChatRequest
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -33,6 +36,20 @@ def test_pick_emoji_never_laughs_or_thumbs_up_at_bad_news(text):
     assert reactions.pick_emoji(text) == reactions.SAD
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("sorry, one quick question - what time do you open tomorrow?", None),
+    ("sorry for the late reply, all good now, thanks!", reactions.THUMBS_UP),
+    ("no problem at all, thanks for checking", reactions.THUMBS_UP),
+    ("is there any issue with paying via UPI?", None),
+    ("sorry to bother you again", None),
+    ("not sorry I booked this, it was amazing!", reactions.HEART),
+])
+def test_pick_emoji_does_not_treat_politeness_as_bad_news(text, expected):
+    """'sorry'/'problem'/'issue' used as everyday politeness or in a neutral question must not
+    be mistaken for the customer reporting something going wrong."""
+    assert reactions.pick_emoji(text) == expected
+
+
 def test_pick_emoji_never_outside_allowed_set():
     allowed = {reactions.THUMBS_UP, reactions.HEART, reactions.LAUGH, reactions.WOW, reactions.SAD, reactions.PRAY}
     for text in ["thanks", "haha", "wow", "love it", "please help", "sorry", "random text"]:
@@ -51,6 +68,46 @@ async def test_should_react_cadence_is_1_and_3_of_every_3(monkeypatch):
 async def test_should_react_false_without_redis(monkeypatch):
     monkeypatch.setattr(session_store, "redis_client", None)
     assert await reactions._should_react("s1") is False
+
+
+class _SlowFakeRedis(FakeRedis):
+    """FakeRedis's get/set never actually yield control, so they can't reproduce a race between
+    concurrent coroutines. This adds a real await (like a network round trip) around incr, so a
+    non-atomic get-then-set implementation would lose updates here, while atomic incr won't."""
+
+    async def incr(self, key):
+        await asyncio.sleep(0)
+        return await super().incr(key)
+
+
+@pytest.mark.asyncio
+async def test_should_react_cadence_survives_concurrent_messages(monkeypatch):
+    """Several customer messages arriving in a burst (common on WhatsApp) must still land on
+    exactly the 1st/3rd-of-3 cadence, not all react (or all skip) from reading the same count."""
+    monkeypatch.setattr(session_store, "redis_client", _SlowFakeRedis())
+    results = await asyncio.gather(*[reactions._should_react("burst") for _ in range(6)])
+    assert sorted(results) == [False, False, True, True, True, True]  # 4 react, 2 skip out of 6
+
+
+def _request(channel):
+    return ChatRequest(messages=[ChatMessage(role="user", content="thanks!")], channel=channel, request_id="r1")
+
+
+@pytest.mark.asyncio
+async def test_react_in_background_skips_non_whatsapp_channel():
+    """The CRM reactions endpoint reacts to a WhatsApp message; a website-widget request_id
+    has no matching CRM message, so no background call should even be scheduled for it."""
+    before = len(crm_chat._background_tasks)
+    crm_chat._react_in_background("s1", _request("web"))
+    assert len(crm_chat._background_tasks) == before
+
+
+@pytest.mark.asyncio
+async def test_react_in_background_schedules_for_whatsapp():
+    before = len(crm_chat._background_tasks)
+    crm_chat._react_in_background("s1", _request("whatsapp"))
+    assert len(crm_chat._background_tasks) == before + 1
+    await asyncio.gather(*crm_chat._background_tasks)  # let it finish so it doesn't leak into other tests
 
 
 @pytest.mark.asyncio
