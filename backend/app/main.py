@@ -50,10 +50,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info(
-        "Starting up — model=%s, MCP=%s, Weaviate=%s",
+        "Starting up — model=%s, MCP=%s, Weaviate=%s, reactions_enabled=%s, reactions_configured=%s",
         settings.llm_model,
         bool(settings.mcp_server_url),
         bool(settings.weaviate_url),
+        settings.reactions_enabled,
+        bool(settings.crm_reactions_url and settings.crm_reactions_api_key),
     )
     await init_redis()
     scan_task = asyncio.create_task(idle_scan_loop())

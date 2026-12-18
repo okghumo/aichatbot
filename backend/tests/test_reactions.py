@@ -134,6 +134,75 @@ async def test_maybe_react_noop_when_unconfigured(monkeypatch):
     await reactions.maybe_react("s1", "req1", "thank you!")
 
 
+class _FakeResponse:
+    def __init__(self, status_code, body="{}"):
+        self.status_code = status_code
+        self.text = body
+
+    def json(self):
+        return {}
+
+
+class _FakeHttpxClient:
+    """Stands in for httpx.AsyncClient so tests never make a real network call."""
+
+    def __init__(self, response):
+        self._response = response
+        self.posted_to = None
+        self.posted_json = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, json=None, headers=None):
+        self.posted_to, self.posted_json = url, json
+        return self._response
+
+
+def _configure_crm(monkeypatch, session_id="wa-1-1"):
+    monkeypatch.setattr(session_store, "redis_client", FakeRedis())
+    monkeypatch.setattr(settings, "reactions_enabled", True)
+    monkeypatch.setattr(settings, "crm_reactions_url", "https://crm.example.com/reactions")
+    monkeypatch.setattr(settings, "crm_reactions_api_key", "k")
+    return session_id
+
+
+@pytest.mark.asyncio
+async def test_maybe_react_logs_the_attempt_and_the_sent_outcome(monkeypatch, caplog):
+    """This is what 'are reactions actually going out' is monitored by in production logs —
+    one line before the CRM call, one line confirming it was sent (or why it wasn't)."""
+    session_id = _configure_crm(monkeypatch)
+    fake_client = _FakeHttpxClient(_FakeResponse(200))
+    monkeypatch.setattr(reactions.httpx, "AsyncClient", lambda timeout=5: fake_client)
+
+    with caplog.at_level("INFO", logger="app.reactions"):
+        await reactions.maybe_react(session_id, "req_abc123", "thank you so much!")
+
+    assert fake_client.posted_to == "https://crm.example.com/reactions"
+    assert fake_client.posted_json == {"message_id": "req_abc123", "emoji": reactions.THUMBS_UP}
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("Reacting with" in m and "req_abc123" in m for m in messages)
+    assert any("CRM reaction sent" in m and "req_abc123" in m for m in messages)
+    # The real session_id (which embeds a phone number) must never appear in a log line.
+    assert not any(session_id in m for m in messages)
+
+
+@pytest.mark.asyncio
+async def test_maybe_react_logs_a_warning_on_crm_failure(monkeypatch, caplog):
+    session_id = _configure_crm(monkeypatch)
+    fake_client = _FakeHttpxClient(_FakeResponse(409, '{"error":{"code":"CONFLICT"}}'))
+    monkeypatch.setattr(reactions.httpx, "AsyncClient", lambda timeout=5: fake_client)
+
+    with caplog.at_level("INFO", logger="app.reactions"):
+        await reactions.maybe_react(session_id, "req_xyz", "thank you so much!")
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("CRM reaction failed" in m and "409" in m for m in messages)
+
+
 @pytest.mark.asyncio
 async def test_kill_switch_short_circuits_before_anything_else(monkeypatch):
     """REACTIONS_ENABLED=false must stop everything, even with a fully configured CRM URL/key —

@@ -106,6 +106,8 @@ async def maybe_react(session_id: str, request_id: str | None, customer_text: st
     emoji = pick_emoji(customer_text)
     if not emoji or not await _should_react(session_id):
         return
+    masked = mask_session_id(session_id)
+    logger.info("Reacting with %s to message %s (session %s)", emoji, request_id, masked)
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.post(
@@ -113,10 +115,13 @@ async def maybe_react(session_id: str, request_id: str | None, customer_text: st
                 json={"message_id": request_id, "emoji": emoji},
                 headers={"x-bucky-api-key": settings.crm_reactions_api_key},
             )
-        if resp.status_code != 200:
-            logger.warning("CRM reaction failed: %s %s", resp.status_code, resp.text[:200])
+        if resp.status_code == 200:
+            logger.info("CRM reaction sent: emoji=%s message=%s session=%s", emoji, request_id, masked)
+        else:
+            logger.warning("CRM reaction failed: %s %s (message=%s session=%s)",
+                            resp.status_code, resp.text[:200], request_id, masked)
     except Exception:  # pylint: disable=broad-except
-        logger.exception("CRM reaction call failed for session %s", mask_session_id(session_id))
+        logger.exception("CRM reaction call failed for session %s", masked)
 
 
 def demo() -> None:
