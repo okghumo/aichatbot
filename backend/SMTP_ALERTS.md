@@ -4,14 +4,15 @@ The chatbot acts as its own SRE (Site Reliability Engineer) and is configured to
 
 ## 🚨 Alert Categories
 
-The system actively monitors and alerts on the following 6 failure points:
+The system actively monitors and alerts on the following 7 failure points:
 
 1. **LLM Out of Credits (402/404)** - Upstream provider billing issue.
 2. **LLM Rate Limits (429)** - Traffic spikes exceeding provider quotas.
 3. **LLM Provider Outage (500+, 529)** - Upstream provider servers are down or overloaded (529 is Anthropic's overload code).
-4. **Redis Database Down** - Breaks session memory and tool caching.
-5. **Weaviate Database Down** - Breaks RAG (Knowledge Base) retrieval.
-6. **External Tool Failure (MCP)** - External APIs (like booking systems) failing.
+4. **OpenAI API Unreachable or Key Invalid** - Breaks RAG retrieval and WhatsApp voice-note transcription. Checked hourly (same loop as #3's hourly ping — see `app/llm_health.py::check_openai`), skipped entirely if `OPENAI_API_KEY` is unset.
+5. **Redis Database Down** - Breaks session memory and tool caching.
+6. **Weaviate Database Down** - Breaks RAG (Knowledge Base) retrieval.
+7. **External Tool Failure (MCP)** - External APIs (like booking systems) failing.
 
 ## ⚙️ Environment Variables Required
 
@@ -39,7 +40,7 @@ SMTP_TO=admin@bucketlistt.com
 To prevent your inbox from being flooded if a service goes down during high traffic, the `app/notifier.py` script features dynamic **debounce timers** for each specific type of error:
 
 - **15 Minutes:** Redis Down, Weaviate Down
-- **30 Minutes:** Rate Limits, LLM Outages, MCP Tool Errors
+- **30 Minutes:** Rate Limits, LLM Outages, OpenAI Outages, MCP Tool Errors
 - **1 Hour:** Out of Credits
 
 For example, if Redis crashes, you will get exactly one email immediately. For the next 15 minutes, any subsequent Redis errors are silently logged. After 15 minutes, the lock resets.

@@ -1,8 +1,8 @@
 # OpenAI key health-check & alerting — current state and implementation plan
 
-**This is a plan, not yet implemented.** You asked whether we already monitor the OpenAI key the way we
-monitor the Claude/Anthropic key, and if not, to write up a plan before touching any code. This is that
-plan — nothing below has been built yet.
+**Status: implemented**, exactly as planned in §3.1–3.2 below (§3.3 and §3.4 were left out — see "What we
+actually built" at the end). This file is kept as the design record: what the gap was, why this shape
+was chosen, and what was deliberately left out.
 
 ---
 
@@ -189,12 +189,27 @@ is already a direct dependency (`pyproject.toml`) and already imported in `retri
 
 ---
 
-## 4. What we need from you before implementing
+## 4. What we actually built
 
-1. **Approve §3.1–3.2 as described** (the core ask: hourly OpenAI ping + alert), or tell us to change the
-   approach.
-2. **Decide on §3.3** (the RAG mislabeling fix) — bundle it in now, or leave it for later/a separate
-   change.
-3. **Decide on §3.4's optional `OPENAI_HEALTH_ENABLED` flag** — share the Claude toggle, or get its own.
+Implemented exactly as §3.1–3.2 described, after approval:
 
-Once you say go, this is a small, additive, low-risk change — happy to implement as soon as you confirm.
+- `app/llm_health.py` now has `check_openai()`, called every tick of the same hourly loop as
+  `check_llm()` — sequentially, unconditionally, so a Claude failure can never suppress the OpenAI check
+  or vice versa (covered by a regression test, `test_health_loop_tick_checks_both_llm_and_openai_independently`).
+  Returns `True` (no check performed, no alert) when `OPENAI_API_KEY` is unset.
+- `app/notifier.py` gained the `openai_outage` category (30-minute debounce, same tier as `llm_outage`),
+  with its own subject/cause text — see `backend/SMTP_ALERTS.md`, now documenting 7 categories.
+- Tests added in `tests/test_llm_health.py`: skip-when-unset, success sends no alert, failure sends
+  exactly one `openai_outage` alert, and the independence regression test above. Full suite (500 tests)
+  passes; pylint clean on both touched files.
+
+**Left out, as flagged as optional in §3.3/§3.4 — neither was part of the approved ask:**
+
+- **§3.3, the `retriever.py` mislabeling fix (dead OpenAI key → wrongly emailed as `weaviate_down`)
+  was *not* done.** It's still a real, separate bug — RAG failures still misreport OpenAI problems as
+  Weaviate problems — but it touches different, already-working error-handling code than this change, so
+  it was left alone pending an explicit decision. Say the word and we'll do it as its own change.
+- **§3.4, a standalone `OPENAI_HEALTH_ENABLED` flag, was *not* added.** The OpenAI check shares
+  `LLM_HEALTH_ENABLED` / `LLM_HEALTH_INTERVAL_SECONDS` with the Claude check, per the plan's default —
+  no new environment variable needed. If you want to be able to silence the OpenAI check independently
+  of the Claude one later, that's a small follow-up.

@@ -18,6 +18,7 @@ ALERT_DEBOUNCE_CONFIG = {
     "llm_credits": 3600,      # 1 hour
     "llm_rate_limit": 1800,   # 30 minutes
     "llm_outage": 1800,       # 30 minutes
+    "openai_outage": 1800,    # 30 minutes — same tier as llm_outage
     "redis_down": 900,        # 15 minutes
     "weaviate_down": 900,     # 15 minutes
     "mcp_tool_error": 1800,   # 30 minutes
@@ -52,6 +53,15 @@ ALERT_INFO = {
             "Provider-wide outage or degraded service (check their status page)",
             "Anthropic 529 'overloaded' — temporary capacity issue, usually self-resolves",
             "Transient network/DNS issue between this server and the provider",
+        ],
+    },
+    "openai_outage": {
+        "subject": "CRITICAL: OpenAI API Unreachable or Key Invalid",
+        "issue": "The OpenAI key or API is failing — breaks RAG knowledge-base retrieval and WhatsApp voice-note transcription.",
+        "causes": [
+            "OPENAI_API_KEY was revoked, expired, or belongs to a suspended account",
+            "OpenAI account ran out of prepaid credits or hit a spend cap",
+            "OpenAI-side outage or degraded service (check their status page)",
         ],
     },
     "redis_down": {
