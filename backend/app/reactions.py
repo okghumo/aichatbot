@@ -32,13 +32,19 @@ THUMBS_UP, HEART, LAUGH, WOW, SAD, PRAY = "👍", "❤️", "😂", "😮", "�
 # use just as politeness or in a neutral question ("sorry, quick question", "is there an issue
 # with UPI?"), not to report something bad happening to them. Only concrete incident/complaint
 # words are here, so this only fires when something actually went wrong.
+#
+# Also deliberately NOT here: "wallet" alone (routine payment questions — "cash or wallet
+# payment?" — would wrongly match; "lost"/"stolen"/"robbed" below already catch an actual
+# stolen-wallet message), "sick"/"worst" alone (both are common positive slang — "that view is
+# sick", "worst case averted" — and would wrongly match), "stuck" alone (ambiguous — "stuck
+# between two great options" is positive; "stranded" below is the unambiguous version of this).
 _NEGATIVE_RE = re.compile(
     r"\b(sad|unfortunate(?:ly)?|bad news|cancell?ed|cancel(?:ling|lation)?|disappoint(?:ed|ing)|refund|"
-    r"lost|stolen|robbed|scam(?:med)?|cheated|worst|terrible|horrible|awful|ruin(?:ed)?|"
-    r"hurt|injur(?:ed|y)|accident|hospital|died|passed away|sick|unwell|broken|stuck|"
+    r"lost|stolen|robbed|scam(?:med)?|cheated|terrible|horrible|awful|ruin(?:ed)?|"
+    r"hurt|injur(?:ed|y)|accident|hospital|died|passed away|unwell|broken|"
     r"stranded|missed (?:my |the )?(?:flight|bus|train|connection)|delay(?:ed)?|"
     r"complain(?:t|ing)?|unacceptable|angry|frustrat(?:ed|ing)|emergency|scared|afraid|"
-    r"worried|damaged|wallet|not (?:great|good|happy|okay|ok))\b",
+    r"worried|damaged|not (?:great|good|happy|okay|ok))\b",
     re.I,
 )
 
@@ -93,6 +99,8 @@ async def _should_react(session_id: str) -> bool:
 async def maybe_react(session_id: str, request_id: str | None, customer_text: str) -> None:
     """Fire-and-forget: react to the customer's message if it's this session's turn in the
     cadence and the message has a clear-enough tone to react to. Never raises."""
+    if not settings.reactions_enabled:   # kill switch — checked first, before any other work
+        return
     if not (settings.crm_reactions_url and settings.crm_reactions_api_key and request_id and customer_text):
         return
     emoji = pick_emoji(customer_text)

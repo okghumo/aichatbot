@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     # Blank = feature off (a reaction is never essential, so no reply is ever held up for it).
     crm_reactions_url: str = ""
     crm_reactions_api_key: str = ""
+    # Kill switch, checked first in app.reactions.maybe_react: flip to false (no restart needed
+    # beyond the container, no key to touch) if reactions misbehave in production. Separate from
+    # blanking crm_reactions_url/key above so on-call doesn't have to find and re-enter a secret
+    # to turn this back on later.
+    reactions_enabled: bool = True
     # How many reverse proxies sit in front of the app and append to X-Forwarded-For.
     # The client IP is the entry that many places from the RIGHT (the left side is
     # caller-controlled and spoofable). 0 = ignore the header, use the socket address.

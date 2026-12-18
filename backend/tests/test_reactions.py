@@ -36,6 +36,22 @@ def test_pick_emoji_never_laughs_or_thumbs_up_at_bad_news(text):
     assert reactions.pick_emoji(text) == reactions.SAD
 
 
+@pytest.mark.parametrize("text", [
+    "is cash on delivery or wallet payment available?",
+    "love the new wallet feature on the app!",
+    "wallet-friendly prices, nice",
+    "this is sick!! amazing view",
+    "that sunset view? absolutely sick, 10/10",
+    "worst case scenario averted, thanks for the help!",
+    "not stuck in traffic, all good now thanks",
+    "stuck between two great options, both look amazing!",
+])
+def test_pick_emoji_does_not_misread_ambiguous_slang_as_bad_news(text):
+    """'wallet'/'sick'/'worst'/'stuck' are common in routine questions or as positive slang
+    ("that's sick", "worst case averted") and must not be mistaken for bad news on their own."""
+    assert reactions.pick_emoji(text) != reactions.SAD
+
+
 @pytest.mark.parametrize("text, expected", [
     ("sorry, one quick question - what time do you open tomorrow?", None),
     ("sorry for the late reply, all good now, thanks!", reactions.THUMBS_UP),
@@ -116,3 +132,19 @@ async def test_maybe_react_noop_when_unconfigured(monkeypatch):
     monkeypatch.setattr(settings, "crm_reactions_api_key", "")
     # Would raise if it tried an HTTP call with no URL configured.
     await reactions.maybe_react("s1", "req1", "thank you!")
+
+
+@pytest.mark.asyncio
+async def test_kill_switch_short_circuits_before_anything_else(monkeypatch):
+    """REACTIONS_ENABLED=false must stop everything, even with a fully configured CRM URL/key —
+    and before the cadence counter is even touched, so turning it off mid-incident doesn't also
+    depend on Redis cooperating."""
+    monkeypatch.setattr(settings, "reactions_enabled", False)
+    monkeypatch.setattr(settings, "crm_reactions_url", "https://crm.example.com/reactions")
+    monkeypatch.setattr(settings, "crm_reactions_api_key", "k")
+
+    async def _boom(_session_id):
+        raise AssertionError("_should_react must not run while the kill switch is off")
+
+    monkeypatch.setattr(reactions, "_should_react", _boom)
+    await reactions.maybe_react("s1", "req1", "thank you so much!")
