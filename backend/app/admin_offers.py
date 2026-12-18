@@ -1,7 +1,8 @@
 """CRM-facing offers API: create/edit/switch off the dynamic offers the chatbot can mention.
 
 Guarded by ADMIN_API_KEY, same as /api/admin/prompts/* (its own key: not the CRM chat key, not the
-dashboard key). Blank key = 503. Contract for the CRM team: OFFERS_API.md.
+dashboard key). Blank key = 503. Contract for the CRM team: the routes and request/response models
+in this file.
 """
 import asyncio
 import logging

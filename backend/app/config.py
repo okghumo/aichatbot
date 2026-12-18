@@ -152,7 +152,7 @@ class Settings(BaseSettings):
     proposer_interval_seconds: int = 600
     # A draft changing the live prompt's length by at least this fraction gets a BIG CHANGE email (to SMTP_TO).
     big_change_ratio: float = 0.2
-    # Dynamic offers (POST /api/admin/offers, see OFFERS_API.md): how many old versions of
+    # Dynamic offers (POST /api/admin/offers, see app/admin_offers.py): how many old versions of
     # each offer to keep, and for how long. Guarded by the same ADMIN_API_KEY as the prompts.
     offer_history_keep: int = 20
     offer_history_days: int = 180

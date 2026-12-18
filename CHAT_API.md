@@ -518,10 +518,11 @@ This is configuration only, no code change.
 Same model, knowledge base and tools as `/api/chat`, with a contract built for a server-to-server
 gateway: **one JSON response instead of an SSE stream**, mandatory auth, a human-handoff signal,
 a message-cap flag, and safe retries. Source: `backend/app/crm_chat.py`, `handoff.py`.
-Three more CRM-specific docs go deeper on their own feature than this file does: voice-note
-attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)), follow-ups
-([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)), and flagged-reply feedback
-([`FEEDBACK_API.md`](FEEDBACK_API.md)).
+Two more CRM-specific docs go deeper on their own feature than this file does: voice-note
+attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)) and follow-ups
+([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)). Flagged-reply feedback (`POST /api/v2/feedback`) and the
+offers feed (`POST/GET /api/admin/offers`) are both live too — see §12.9b and
+`backend/app/feedback.py` / `backend/app/admin_offers.py` for their request/response models.
 
 ### 12.1 Request
 
@@ -576,7 +577,7 @@ never in a browser or mobile app.
 | `handoff_reason` | string \| null | `customer_requested_human`, `cannot_answer`, `complaint`, `payment_issue`, `booking_change`, `discount_request`, `group_booking` or `other`. Advisory only: it is set by the model or by a keyword check on the customer's last message. |
 | `session_capped` | bool | `true`: the session hit its message cap. This now ALSO sets `handoff: true` (reason `"other"`) — treat it exactly like any other handoff: `reply` already holds the "connecting you to our team" line, so send it and queue the conversation for a human. (Older integrations that instead rotate `session_id` and resend on `session_capped` still work, but no longer reach a human this way — update to check `handoff` first.) |
 | `error` | string \| null | Non-null means the request failed (LLM overloaded, rate-limited, internal error). **Never forward this text to the customer.** |
-| `response_id` | string \| null | Bucky's own id for this reply (`resp_` + 24 hex), `null` when `reply` is empty. **Store it on the message** and send it back as `flagged.response_id` if an agent flags the reply (see [FEEDBACK_API.md](FEEDBACK_API.md)). It lets us find exactly which prompt versions produced the reply. A `request_id` replay returns the same `response_id`. Additive field: clients that ignore unknown fields are unaffected. |
+| `response_id` | string \| null | Bucky's own id for this reply (`resp_` + 24 hex), `null` when `reply` is empty. **Store it on the message** and send it back as `flagged.response_id` if an agent flags the reply (see §12.9b, `POST /api/v2/feedback`). It lets us find exactly which prompt versions produced the reply. A `request_id` replay returns the same `response_id`. Additive field: clients that ignore unknown fields are unaffected. |
 
 Handoff is decided two ways: the model calls its `request_human_handoff` tool, or a keyword
 backstop on the customer's last message matches (refund, charged twice, complaint, scam, "talk to
@@ -745,9 +746,10 @@ over. The text checks catch only part of this, so always send the flags.
 
 When a staff member flags a Bucky reply as wrong in your CRM, report it here so it can be reviewed
 (and, if enabled, feeds the prompt-improvement pipeline). Same `Authorization: Bearer <CHAT_API_KEY>`.
-Idempotent on `feedback_id` — a retry with the same id is a no-op, not a duplicate report. Full
-request/response contract, size caps, and the end-to-end review workflow: see
-[`FEEDBACK_API.md`](FEEDBACK_API.md).
+Idempotent on `feedback_id` — a retry with the same id is a no-op, not a duplicate report. Request
+body: `feedback_id`, `flagged` (the original reply: `message_id`, `response_id`, `text`, ...),
+`feedback` (`category`, `expected_reply`, `note`, ...), `bucky` (`session_id`, `request_id`), and
+`transcript`. Full request/response models: `backend/app/feedback.py` (`FeedbackIn` and friends).
 
 ### 12.10 Troubleshooting notes
 

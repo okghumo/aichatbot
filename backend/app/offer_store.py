@@ -8,7 +8,7 @@ always computed from `active` + today's date vs the window, same idea as app/pri
 
 Versioning: like prompt_store, a change moves the old row into `offer_history` (capped by
 OFFER_HISTORY_KEEP / OFFER_HISTORY_DAYS) so a bad edit is a rollback, never a git/SSH exercise.
-Contract for the CRM team: OFFERS_API.md.
+Contract for the CRM team: see app/admin_offers.py's routes and request/response models.
 """
 import json
 import logging

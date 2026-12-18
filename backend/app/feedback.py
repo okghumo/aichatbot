@@ -3,7 +3,7 @@
 The CRM only sends items a super admin approved. We validate, mask the customer's phone / drop the name,
 store durably in SQLite and acknowledge. No LLM work happens here (the proposer runs separately, see
 app/feedback_proposer.py). Idempotent on feedback_id: a retry gets the same ref back with duplicate=true.
-Contract for the CRM team: FEEDBACK_API.md.
+Contract for the CRM team: see CHAT_API.md §12.9b and the request/response models below.
 """
 import asyncio
 import json
