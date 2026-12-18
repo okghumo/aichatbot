@@ -6,7 +6,6 @@ Integration reference for the Bucky chatbot backend, written for the team wiring
 `stream_sanitizer.py`, `config.py`).
 
 Production base URL (per `Caddyfile`): `https://chatbot.bucketlistt.com`
-Test deployment (Render, free tier): `https://bucky-chat-test.onrender.com`
 Local dev: `http://localhost:8000`
 
 > **For WhatsApp / CRM integration use `POST /api/v2/chat` (see [section 12](#12-apiv2chat-crm--whatsapp-endpoint)).**
@@ -156,9 +155,9 @@ Do not match on these strings programmatically, the list can change.
 
 #### Session cap reply (not an error)
 
-When the session's saved message count reaches `MAX_MESSAGES_PER_SESSION` (default **25**; the
-Render test deployment sets 40), no LLM call is made. You get a single text chunk and a final
-frame that carries the flag `session_capped`:
+When the session's saved message count reaches `MAX_MESSAGES_PER_SESSION` (default **25**), no
+LLM call is made. You get a single text chunk and a final frame that carries the flag
+`session_capped`:
 
 ```
 data: {"delta": "Whew, we've covered a lot in this chat! I can only handle so many messages in one conversation, could you start a fresh chat so I can keep helping you properly? 🪂", "done": false}
@@ -618,7 +617,7 @@ then hand the conversation to a human.
 
 ### 12.5 Session cap handling
 
-The cap is per `session_id` (`MAX_MESSAGES_PER_SESSION`: default 25, Render test service 40).
+The cap is per `session_id` (`MAX_MESSAGES_PER_SESSION`: default 25).
 When `session_capped` is `true`, `handoff` is now also `true` (reason `"other"`): treat it as a
 normal handoff — send `reply` (already a "connecting you to our team" line) and assign the
 conversation to a human. Check `handoff` before `session_capped` in your gateway logic, since a
@@ -631,7 +630,7 @@ sentences, match the length of the customer's message, put a blank line between 
 paragraph becomes one entry in `messages`), use a bullet list only when prices or options were
 asked for, aim for under about 400 characters (800 at most unless a full price list was asked
 for), and end with at most one short question. It is also told never to use tables, headings or
-Markdown links, and to use WhatsApp syntax. Real output from the test deployment:
+Markdown links, and to use WhatsApp syntax. Real output example:
 
 ```
 *Thrill Factory* (54-55m)
@@ -645,10 +644,10 @@ silently, without mentioning WhatsApp, tables or formatting in the reply. Text i
 
 ### 12.7 Examples
 
-Test deployment (replace the key):
+Against production (replace the key):
 
 ```bash
-curl -s -X POST https://bucky-chat-test.onrender.com/api/v2/chat \
+curl -s -X POST https://chatbot.bucketlistt.com/api/v2/chat \
   -H "Authorization: Bearer $CHAT_API_KEY" -H "Content-Type: application/json" \
   -d '{"session_id":"wa-test-1","request_id":"t1","messages":[{"role":"user","content":"I want to talk to a human"}]}'
 # expect: handoff=true, handoff_reason="customer_requested_human"
@@ -750,21 +749,13 @@ Idempotent on `feedback_id` — a retry with the same id is a no-op, not a dupli
 request/response contract, size caps, and the end-to-end review workflow: see
 [`FEEDBACK_API.md`](FEEDBACK_API.md).
 
-### 12.10 Test deployment notes (Render free tier)
+### 12.10 Troubleshooting notes
 
-- The service sleeps after 15 minutes without traffic; the first request afterwards can take
-  about a minute. Redis does not persist, so a Redis restart logs customers out.
-- Single instance with 512 MB RAM. Not for production, and not for real OTP logins with
-  customers' numbers.
-- **Cold start:** on the free plan, keep the service awake during test sessions with an external
-  pinger on `/api/health` every 10 minutes, or use a paid instance (Starter or above), which
-  never sleeps. Production should use a paid instance.
 - **Attachments on v2:** `attachment_ids` on the **last** message are read by v2 exactly as in
-  §4. The upload endpoint (`/api/chat/attachments`) needs Redis and a ClamAV daemon; the Render
-  test blueprint has no ClamAV, so uploads there return 503 (fail closed). Also note that the
-  upload endpoint does not require `CHAT_API_KEY`. The newer `attachments` field (voice notes, §3.1)
-  needs no upload step and no ClamAV — it just needs `OPENAI_API_KEY` set on the server for
-  transcription, which the test deployment may or may not have configured.
+  §4. The upload endpoint (`/api/chat/attachments`) needs Redis and a ClamAV daemon; without
+  ClamAV reachable, uploads return 503 (fail closed). Also note that the upload endpoint does not
+  require `CHAT_API_KEY`. The newer `attachments` field (voice notes, §3.1) needs no upload step
+  and no ClamAV — it just needs `OPENAI_API_KEY` set on the server for transcription.
 - `/docs` and `/openapi.json` are **hidden (404) whenever `CHAT_API_KEY` is set**, unless
   `DOCS_ENABLED=true`. Even when shown, Swagger cannot send the key (no security scheme is
   declared, so no Authorize button). Use curl or Postman.

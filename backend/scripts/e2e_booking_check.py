@@ -7,7 +7,7 @@ Phase B (--book): the real flow. You type your phone number and the OTP (never s
 logs you in and adds one of each activity to YOUR bucketlistt cart, shows the cart, then removes
 everything again. Nothing is paid: the bot cannot take payment. Run it with a number you own.
 
-    export BASE_URL=https://bucky-chat-test.onrender.com CHAT_API_KEY=...
+    export BASE_URL=https://chatbot.bucketlistt.com CHAT_API_KEY=...
     python scripts/e2e_booking_check.py            # phase A
     python scripts/e2e_booking_check.py --book     # phase A, then phase B
 """

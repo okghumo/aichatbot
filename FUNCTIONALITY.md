@@ -159,5 +159,6 @@ enabled, and `CORS_ORIGINS` — no code branching required.
   used to drive login/contact-info nudge timing and idle-session dashboard summaries
   ([dashboard.py](backend/app/dashboard.py)), not to shrink request payloads.
 - No automated re-scraping schedule yet — the scrape → upsert pipeline exists but isn't cron'd.
-- Not yet deployed anywhere — researched but unexecuted: Render (backend) + Cloudflare Pages
-  (frontend) as the free-tier recommendation.
+- Deployed on a self-managed EC2 instance (Mumbai), Docker Compose, behind Caddy — see
+  `DEPLOY.md`. (An earlier draft of this section proposed Render + Cloudflare Pages as a
+  free-tier option; that was never used and Bucky is not on Render.)
