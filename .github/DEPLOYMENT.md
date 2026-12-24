@@ -1,7 +1,9 @@
 # CI/CD & Deployment
 
 The pipeline lives in [ci-cd.yml](workflows/ci-cd.yml). This doc is the one-time
-setup to make it work.
+setup to make it work — for production, deployed from `main`. A `dev` push
+builds and deploys the same way to a separate dev/staging box; see
+[DEV_STAGING_SETUP.md](DEV_STAGING_SETUP.md) (that box isn't provisioned yet).
 
 ## What the pipeline does
 

@@ -1,10 +1,13 @@
 name: CI/CD
 
 # Runs on every push and PR (tests always run — this is the gate).
-# Build + push images and deploy only happen on a push to main that passes tests.
+# Build + push images and deploy only happen on a push to main or dev that passes
+# tests — main deploys to production, dev deploys to a separate dev/staging box
+# (see .github/DEV_STAGING_SETUP.md). The two never cross: each deploy job is
+# gated on its own branch ref and its own secrets.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 # Least privilege: read the repo, write packages (GHCR) only where needed.
@@ -62,13 +65,16 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  # ─── Build + push images to GHCR (main only, after tests pass) ──────────
+  # ─── Build + push images to GHCR (main or dev only, after tests pass) ───
   build-and-push:
     needs: [backend-test, frontend-test]
     runs-on: ubuntu-latest
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
     permissions:
       contents: read
       packages: write
+    outputs:
+      moving_tag: ${{ steps.vars.outputs.moving_tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -79,31 +85,45 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Pick the moving tag + sha tag for this branch
+        id: vars
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "moving_tag=latest" >> "$GITHUB_OUTPUT"
+            echo "sha_tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"   # unchanged for main — rollback docs rely on this
+          else
+            echo "moving_tag=dev" >> "$GITHUB_OUTPUT"
+            echo "sha_tag=dev-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build & push backend
         uses: docker/build-push-action@v6
         with:
           context: ./backend
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          push: true
           tags: |
-            ${{ env.BACKEND_IMAGE }}:latest
-            ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,scope=backend,mode=max
+            ${{ env.BACKEND_IMAGE }}:${{ steps.vars.outputs.moving_tag }}
+            ${{ env.BACKEND_IMAGE }}:${{ steps.vars.outputs.sha_tag }}
+          cache-from: type=gha,scope=backend-${{ steps.vars.outputs.moving_tag }}
+          cache-to: type=gha,scope=backend-${{ steps.vars.outputs.moving_tag }},mode=max
 
       - name: Build & push frontend
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          push: true
           # VITE_API_BASE_URL is baked into the bundle at build time — set it as
           # a repo variable (Settings → Secrets and variables → Actions → Variables).
+          # main uses VITE_API_BASE_URL, dev uses DEV_VITE_API_BASE_URL (see
+          # .github/DEV_STAGING_SETUP.md) so the two bundles never point at each
+          # other's backend.
           build-args: |
-            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL }}
+            VITE_API_BASE_URL=${{ github.ref == 'refs/heads/main' && vars.VITE_API_BASE_URL || vars.DEV_VITE_API_BASE_URL }}
           tags: |
-            ${{ env.FRONTEND_IMAGE }}:latest
-            ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,scope=frontend,mode=max
+            ${{ env.FRONTEND_IMAGE }}:${{ steps.vars.outputs.moving_tag }}
+            ${{ env.FRONTEND_IMAGE }}:${{ steps.vars.outputs.sha_tag }}
+          cache-from: type=gha,scope=frontend-${{ steps.vars.outputs.moving_tag }}
+          cache-to: type=gha,scope=frontend-${{ steps.vars.outputs.moving_tag }},mode=max
 
   # ─── Deploy: pull new images on EC2 and restart ─────────────────────────
   deploy:
@@ -143,6 +163,51 @@ jobs:
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d
+            docker image prune -f
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+
+  # ─── Deploy: pull new images on the dev/staging box and restart ─────────
+  # Separate box, separate secrets, separate branch gate from `deploy` above —
+  # a dev push can never reach prod and a main push can never reach this job.
+  # See .github/DEV_STAGING_SETUP.md: until that box exists and its secrets
+  # are added, this job runs and fails cleanly at the "verify secrets" step.
+  deploy-dev:
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Verify dev deploy secrets exist
+        run: |
+          if [ -z "$HOST" ] || [ -z "$SSH_USER" ] || [ -z "$KEY" ]; then
+            echo "::error::Missing dev deploy secrets (DEV_EC2_HOST, DEV_EC2_USER, or DEV_EC2_SSH_KEY)."
+            echo "The dev/staging box isn't provisioned yet — see .github/DEV_STAGING_SETUP.md."
+            exit 1
+          fi
+          echo "Dev deploy secrets present."
+        env:
+          HOST: ${{ secrets.DEV_EC2_HOST }}
+          SSH_USER: ${{ secrets.DEV_EC2_USER }}
+          KEY: ${{ secrets.DEV_EC2_SSH_KEY }}
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.DEV_EC2_HOST }}
+          username: ${{ secrets.DEV_EC2_USER }}
+          key: ${{ secrets.DEV_EC2_SSH_KEY }}
+          envs: GHCR_TOKEN,GHCR_USER
+          script: |
+            set -e
+            cd ~/aichatbot
+            git pull --ff-only
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            docker compose -f docker-compose.dev.yml pull
+            docker compose -f docker-compose.dev.yml up -d
             docker image prune -f
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,86 @@
+# Dev/staging compose — same shape as docker-compose.prod.yml, but pulls the
+# :dev-tagged images CI builds from the `dev` branch, for a FUTURE second
+# server that isn't provisioned yet (see .github/DEV_STAGING_SETUP.md).
+# Until that server exists, this file isn't used by anything — the ci-cd.yml
+# deploy-dev job will just fail its "secrets exist" check with a clear error.
+services:
+  clamav:
+    image: clamav/clamav:latest
+    expose:
+      - "3310"
+    volumes:
+      - clamav_data:/var/lib/clamav
+    restart: unless-stopped
+
+  weaviate:
+    profiles: ["rag"]
+    image: semitechnologies/weaviate:1.27.0
+    environment:
+      QUERY_DEFAULTS_LIMIT: 25
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      DEFAULT_VECTORIZER_MODULE: none
+      ENABLE_MODULES: ""
+      CLUSTER_HOSTNAME: "node1"
+      RAFT_BOOTSTRAP_EXPECT: "1"
+      RAFT_JOIN: "node1"
+    volumes:
+      - weaviate_data:/var/lib/weaviate
+    ports:
+      - "8080:8080"
+      - "50051:50051"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    expose:
+      - "6379"
+    restart: unless-stopped
+
+  backend:
+    image: ghcr.io/okghumo/aichatbot-backend:dev
+    env_file: ./backend/.env
+    environment:
+      WEAVIATE_URL: ""
+      REDIS_URL: redis://redis:6379/0
+      CLAMD_HOST: clamav
+      CLAMD_PORT: 3310
+      DB_PATH: /var/lib/bucky/bucky.db
+    volumes:
+      - bucky_db:/var/lib/bucky
+      - .:/repo
+      - /home/ubuntu/.deploy-keys/bucky_deploy_key:/home/ubuntu/.deploy-keys/bucky_deploy_key:ro
+    expose:
+      - "8000"
+    depends_on:
+      - redis
+      - clamav
+    restart: unless-stopped
+
+  frontend:
+    image: ghcr.io/okghumo/aichatbot-frontend:dev
+    expose:
+      - "80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  bucky_db:
+  weaviate_data:
+  clamav_data:
+  caddy_data:
+  caddy_config:
