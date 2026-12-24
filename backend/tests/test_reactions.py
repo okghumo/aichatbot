@@ -25,6 +25,39 @@ def test_pick_emoji_none_when_tone_unclear():
 
 
 @pytest.mark.parametrize("text", [
+    "ok please",
+    "please book it",
+    "please do the needful",
+    "please proceed",
+])
+def test_pick_emoji_bare_please_is_not_treated_as_prayer(text):
+    """'please' is everyday politeness in a request, not genuine hoping/pleading — it used to
+    swamp almost every message with PRAY (🙏). It must never win PRAY on its own."""
+    assert reactions.pick_emoji(text) != reactions.PRAY
+
+
+@pytest.mark.parametrize("text", [
+    "thank you please confirm",
+    "okay thanks",
+    "thanks a lot",
+    "noted, thank you",
+])
+def test_pick_emoji_thanks_wins_even_with_please_present(text):
+    """Once 'please' no longer hijacks PRAY, a real 'thanks' in the same message should surface."""
+    assert reactions.pick_emoji(text) == reactions.THUMBS_UP
+
+
+@pytest.mark.parametrize("text", [
+    "booking confirmed, all set!",
+    "great, all sorted then",
+    "perfect, that's finalized",
+    "locked in, see you then",
+])
+def test_pick_emoji_confirmation_language_gets_checkmark(text):
+    assert reactions.pick_emoji(text) == reactions.CONFIRMED
+
+
+@pytest.mark.parametrize("text", [
     "lol my flight got cancelled, missed my connecting flight, this trip is ruined",
     "haha my wallet got stolen at the station, not sure what to do now",
     "my father passed away yesterday, I need to cancel the whole booking",
@@ -67,7 +100,8 @@ def test_pick_emoji_does_not_treat_politeness_as_bad_news(text, expected):
 
 
 def test_pick_emoji_never_outside_allowed_set():
-    allowed = {reactions.THUMBS_UP, reactions.HEART, reactions.LAUGH, reactions.WOW, reactions.SAD, reactions.PRAY}
+    allowed = {reactions.THUMBS_UP, reactions.HEART, reactions.LAUGH, reactions.WOW, reactions.SAD,
+               reactions.PRAY, reactions.CONFIRMED}
     for text in ["thanks", "haha", "wow", "love it", "please help", "sorry", "random text"]:
         emoji = reactions.pick_emoji(text)
         assert emoji is None or emoji in allowed

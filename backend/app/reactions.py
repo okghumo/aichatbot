@@ -18,10 +18,12 @@ from app.session_store import mask_session_id
 
 logger = logging.getLogger(__name__)
 
-# WhatsApp's own long-press quick-reaction set: six emojis every WhatsApp user already recognizes,
-# none of them vulgar. Picking only from this fixed list — instead of trying to blacklist "vulgar"
-# out of the thousands of emojis that exist — is what keeps every reaction appropriate by construction.
-THUMBS_UP, HEART, LAUGH, WOW, SAD, PRAY = "👍", "❤️", "😂", "😮", "😢", "🙏"
+# A small, deliberately curated allowlist — picking only from this fixed list, instead of trying
+# to blacklist "vulgar" out of the thousands of emojis that exist, is what keeps every reaction
+# appropriate by construction. The first six are WhatsApp's own long-press quick-reaction set,
+# so every WhatsApp user already recognizes them; CONFIRMED (✅) is one deliberate, vetted addition
+# for booking-confirmation moments (checkmarks are flagged as universally safe for business use).
+THUMBS_UP, HEART, LAUGH, WOW, SAD, PRAY, CONFIRMED = "👍", "❤️", "😂", "😮", "😢", "🙏", "✅"
 
 # Checked FIRST and wins over every other match (see pick_emoji): a customer telling us
 # something went wrong for them — even while using "lol"/"haha" as a verbal tic, which people
@@ -51,10 +53,15 @@ _NEGATIVE_RE = re.compile(
 # Everything else: checked only once _NEGATIVE_RE has had first refusal. LAUGH is last and
 # least trusted — "haha"/"lol" are the words most often used sarcastically or as filler in an
 # otherwise bad-news message, which is exactly the case _NEGATIVE_RE exists to catch first.
+#
+# "please" is deliberately NOT a PRAY trigger (only "pray"/"hope"/"fingers crossed"/"bless" are):
+# "please" is just everyday politeness in requests ("please book it", "please confirm") far more
+# often than genuine hoping/pleading, and it used to swamp almost every other reaction with 🙏.
 _KEYWORDS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(wow|omg|no way|really\??|shock(?:ed|ing)?|unbelievable|seriously)\b", re.I), WOW),
     (re.compile(r"\b(love|loved|amazing|wonderful|excited|best|awesome|fantastic|beautiful)\b", re.I), HEART),
-    (re.compile(r"\b(please|pray|hope|fingers crossed|bless)\b", re.I), PRAY),
+    (re.compile(r"\b(pray|hope|fingers crossed|bless)\b", re.I), PRAY),
+    (re.compile(r"\b(confirmed|booked|all set|sorted|finalized|locked in)\b", re.I), CONFIRMED),
     (re.compile(r"\b(thanks?|thank you|ty|okay?|great|perfect|sure|got it|sounds good|cool|done)\b", re.I), THUMBS_UP),
     (re.compile(r"\b(haha+|hehe+|lol+|lmao|rofl|hilarious|funny)\b", re.I), LAUGH),
 ]
