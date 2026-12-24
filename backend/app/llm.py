@@ -542,15 +542,24 @@ async def build_messages(
     if channel == "whatsapp":
         # The female WhatsApp persona replaces the website's "Bucky" name; web never takes this branch.
         static_block = static_block.replace("Bucky", settings.whatsapp_persona_name)
-    system_blocks = [{"type": "text", "text": static_block, "cache_control": {"type": "ephemeral"}}]
+    cache_control = {"type": "ephemeral"} if settings.prompt_caching_enabled else None
+    static_cache_block = {"type": "text", "text": static_block}
+    if cache_control:
+        static_cache_block["cache_control"] = cache_control
+    system_blocks = [static_cache_block]
     if channel == "whatsapp" and _whatsapp_style():
         # Own cached block between static and dynamic: WhatsApp calls read it at the
         # cached-input rate; web calls never see it and keep their exact prompt.
-        system_blocks.append(
-            {"type": "text", "text": _whatsapp_style(), "cache_control": {"type": "ephemeral"}}
-        )
+        whatsapp_cache_block = {"type": "text", "text": _whatsapp_style()}
+        if cache_control:
+            whatsapp_cache_block["cache_control"] = cache_control
+        system_blocks.append(whatsapp_cache_block)
     system_blocks.append({"type": "text", "text": "\n\n".join(dynamic_parts)})
-    system_message = {"role": "system", "content": system_blocks}
+    # Sarvam's API (via litellm) 400s on a content-block-list system message; it wants one string.
+    if settings.system_prompt_as_string:
+        system_message = {"role": "system", "content": "\n\n".join(b["text"] for b in system_blocks)}
+    else:
+        system_message = {"role": "system", "content": system_blocks}
     resolved = [m.model_dump() for m in chat_messages[:-1]]
     if chat_messages:
         last = chat_messages[-1]
@@ -892,7 +901,7 @@ async def _run_tool_loop(
                     pass
 
         # At the end of each tool-loop iteration, after appending tool results:
-        if messages and messages[-1].get("role") == "tool":
+        if messages and messages[-1].get("role") == "tool" and settings.prompt_caching_enabled:
             last = messages[-1]
             messages[-1] = {
                 **last,

@@ -1,9 +1,31 @@
 """Application configuration, loaded from environment variables / a .env file.
 
 Key settings:
-    ANTHROPIC_API_KEY      — required, used by litellm (Claude) and web search
+    ANTHROPIC_API_KEY      — required always: used by litellm when LLM_PROVIDER=anthropic, AND by
+                             app/tools.py's web-search tool directly, which stays on Anthropic
+                             regardless of LLM_PROVIDER (Bedrock has no equivalent hosted tool)
     OPENAI_API_KEY         — required for RAG embeddings (text-embedding-3-small)
-    LLM_MODEL              — litellm model string, default anthropic/claude-sonnet-5-5
+    LLM_PROVIDER           — "anthropic" (default), "bedrock" or "sarvam". Gates the prompt-cache
+                             default below and the system-message shape (see LLM_MODEL) — the
+                             actual provider routing comes from LLM_MODEL's prefix, which litellm
+                             reads (e.g. "anthropic/..." vs "bedrock/..." vs "sarvam/..."). Set
+                             both together when switching. Bedrock auth, read directly from the
+                             environment by litellm/boto3 (not config fields here) — either:
+                               - AWS_BEARER_TOKEN_BEDROCK + AWS_REGION_NAME (a Bedrock API key
+                                 from the console's "API keys" page — simplest), or
+                               - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION_NAME
+                                 (an IAM user's access key, or an IAM role's env if on AWS compute)
+    SARVAM_API_KEY         — required when LLM_PROVIDER=sarvam. From the Sarvam dashboard.
+    LLM_MODEL              — litellm model string, default anthropic/claude-sonnet-5-5. For
+                             Bedrock, e.g. bedrock/in.anthropic.claude-sonnet-5-5 (Mumbai/India
+                             cross-region profile — the "in." prefix is region-specific; copy the
+                             exact id from the Bedrock console's Model catalog). For Sarvam, e.g.
+                             sarvam/sarvam-105b-conversations (tuned for casual multi-turn chat —
+                             use sarvam/sarvam-105b instead only for its bigger 128K context or
+                             deeper reasoning; it reads flatter/less warm in testing).
+    PROMPT_CACHE_ENABLED   — true/false, default: on for anthropic, OFF for bedrock/sarvam until
+                             you've verified cache support works there via litellm. Flip to true
+                             once confirmed — no code change needed either way.
     WEB_SEARCH_MODEL       — Anthropic model for web search, default claude-haiku-4-5
     SYSTEM_PROMPT_FILE     — path to base system-prompt markdown file
     CORS_ORIGINS           — comma-separated list of allowed CORS origins
@@ -43,7 +65,9 @@ Key settings:
     OFFER_HISTORY_DAYS     — how long old offer versions are kept, default 180
 """
 import os
+from typing import Literal, Optional
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,7 +80,15 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str
     openai_api_key: str = ""
+    sarvam_api_key: str = ""
+    # Which provider litellm's completion calls should use. The real routing comes from
+    # LLM_MODEL's prefix (litellm reads that); this picks the prompt_caching_enabled default
+    # below and the system-message shape (see build_messages). Switching provider = set this +
+    # LLM_MODEL + that provider's credentials, nothing else.
+    llm_provider: Literal["anthropic", "bedrock", "sarvam"] = "anthropic"
     llm_model: str = "anthropic/claude-sonnet-5-5"
+    # None = auto (on for anthropic, off for bedrock until verified — see prompt_caching_enabled).
+    prompt_cache_enabled: Optional[bool] = None
     web_search_model: str = "claude-haiku-4-5"
     system_prompt_file: str = "data/knowledge_base.md"
     cors_origins: str = "http://localhost:5173"
@@ -164,10 +196,44 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    @model_validator(mode="after")
+    def _llm_provider_matches_model(self) -> "Settings":
+        """Catch the classic footgun: flipping LLM_PROVIDER without also updating LLM_MODEL
+        (or vice versa) leaves litellm routing to the wrong provider with a confusing runtime
+        error. Fail fast at startup instead.
+        """
+        prefix = self.llm_model.split("/", 1)[0]
+        if prefix != self.llm_provider:
+            raise ValueError(
+                f"LLM_PROVIDER={self.llm_provider!r} but LLM_MODEL={self.llm_model!r} starts "
+                f"with {prefix!r} — set both together, e.g. LLM_MODEL="
+                f"{self.llm_provider}/<model-id>."
+            )
+        return self
+
     @property
     def cors_origins_list(self) -> list[str]:
         """CORS_ORIGINS as a list, split on commas, for use with CORSMiddleware."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def prompt_caching_enabled(self) -> bool:
+        """Whether to add cache_control blocks to the system/tool messages.
+
+        Explicit PROMPT_CACHE_ENABLED always wins. Otherwise: on for anthropic
+        (today's behavior, unchanged), off for bedrock/sarvam until tested — see llm_provider.
+        """
+        if self.prompt_cache_enabled is not None:
+            return self.prompt_cache_enabled
+        return self.llm_provider == "anthropic"
+
+    @property
+    def system_prompt_as_string(self) -> bool:
+        """Sarvam's API (via litellm) rejects a content-block-list system message with a 400 —
+        it wants a single string there, unlike Anthropic/Bedrock. Confirmed by hand against the
+        live API before wiring this in; see the Sarvam section of .env.example.
+        """
+        return self.llm_provider == "sarvam"
 
 
 settings = Settings()
@@ -178,3 +244,5 @@ settings = Settings()
 os.environ.setdefault("ANTHROPIC_API_KEY", settings.anthropic_api_key)
 if settings.openai_api_key:
     os.environ.setdefault("OPENAI_API_KEY", settings.openai_api_key)
+if settings.sarvam_api_key:
+    os.environ.setdefault("SARVAM_API_KEY", settings.sarvam_api_key)
