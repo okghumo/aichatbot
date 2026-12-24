@@ -101,10 +101,47 @@ def test_pick_emoji_does_not_treat_politeness_as_bad_news(text, expected):
 
 def test_pick_emoji_never_outside_allowed_set():
     allowed = {reactions.THUMBS_UP, reactions.HEART, reactions.LAUGH, reactions.WOW, reactions.SAD,
-               reactions.PRAY, reactions.CONFIRMED}
-    for text in ["thanks", "haha", "wow", "love it", "please help", "sorry", "random text"]:
+               reactions.PRAY, reactions.CONFIRMED, reactions.SMILE, reactions.SPARKLE, reactions.STRONG}
+    for text in ["thanks", "haha", "wow", "love it", "please help", "sorry", "random text",
+                 "hi there", "magical trip", "nervous but excited", "first time doing this"]:
         emoji = reactions.pick_emoji(text)
         assert emoji is None or emoji in allowed
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("hi, good morning!", reactions.SMILE),
+    ("hello there", reactions.SMILE),
+    ("how are you today", reactions.SMILE),
+])
+def test_pick_emoji_smile_for_casual_greetings(text, expected):
+    assert reactions.pick_emoji(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("that sunset was magical, unforgettable trip", reactions.SPARKLE),
+    ("honestly the trip of a lifetime", reactions.SPARKLE),
+    ("such an incredible experience, dream come true", reactions.SPARKLE),
+])
+def test_pick_emoji_sparkle_for_standout_moments(text, expected):
+    assert reactions.pick_emoji(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("nervous but excited for the bungee jump!", reactions.STRONG),
+    ("first time doing this, wish me luck", reactions.STRONG),
+    ("let's do this!!", reactions.STRONG),
+])
+def test_pick_emoji_strong_for_encouragement_before_an_adventure(text, expected):
+    assert reactions.pick_emoji(text) == expected
+
+
+def test_pick_emoji_negative_override_still_wins_over_a_greeting():
+    """'hi' must never mask a real problem mentioned in the same message."""
+    assert reactions.pick_emoji("hi, is my booking cancelled?") == reactions.SAD
+
+
+def test_pick_emoji_a_specific_signal_outranks_a_bare_greeting():
+    assert reactions.pick_emoji("hi, loved the view, amazing trip") == reactions.HEART
 
 
 @pytest.mark.asyncio

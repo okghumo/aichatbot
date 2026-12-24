@@ -20,10 +20,15 @@ logger = logging.getLogger(__name__)
 
 # A small, deliberately curated allowlist — picking only from this fixed list, instead of trying
 # to blacklist "vulgar" out of the thousands of emojis that exist, is what keeps every reaction
-# appropriate by construction. The first six are WhatsApp's own long-press quick-reaction set,
-# so every WhatsApp user already recognizes them; CONFIRMED (✅) is one deliberate, vetted addition
-# for booking-confirmation moments (checkmarks are flagged as universally safe for business use).
-THUMBS_UP, HEART, LAUGH, WOW, SAD, PRAY, CONFIRMED = "👍", "❤️", "😂", "😮", "😢", "🙏", "✅"
+# appropriate by construction. The first six are WhatsApp's own long-press quick-reaction set, so
+# every WhatsApp user already recognizes them. The rest are deliberate, vetted additions, each for
+# a specific moment WhatsApp's default six don't cover well: CONFIRMED (✅, booking confirmations —
+# checkmarks are flagged as universally safe for business use), SMILE (😊, casual small talk/
+# greetings — warm without being an emotional statement), SPARKLE (✨, a standout/magical moment —
+# more distinctive than plain WOW), STRONG (💪, encouragement before something nerve-wracking —
+# specific to an adventure-activity business, supportive rather than generic).
+THUMBS_UP, HEART, LAUGH, WOW, SAD, PRAY, CONFIRMED, SMILE, SPARKLE, STRONG = \
+    "👍", "❤️", "😂", "😮", "😢", "🙏", "✅", "😊", "✨", "💪"
 
 # Checked FIRST and wins over every other match (see pick_emoji): a customer telling us
 # something went wrong for them — even while using "lol"/"haha" as a verbal tic, which people
@@ -59,10 +64,18 @@ _NEGATIVE_RE = re.compile(
 # often than genuine hoping/pleading, and it used to swamp almost every other reaction with 🙏.
 _KEYWORDS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(wow|omg|no way|really\??|shock(?:ed|ing)?|unbelievable|seriously)\b", re.I), WOW),
+    # Checked before HEART: "nervous but excited" / "first time doing this" should read as
+    # encouragement (💪), not get swallowed by HEART just because "excited" is also in there.
+    (re.compile(r"\b(nervous|first time|let.s do this|can.t wait to try)\b", re.I), STRONG),
     (re.compile(r"\b(love|loved|amazing|wonderful|excited|best|awesome|fantastic|beautiful)\b", re.I), HEART),
+    # Deliberately non-overlapping with HEART's words above, so it isn't shadowed by ordering.
+    (re.compile(r"\b(magical|unforgettable|dream come true|trip of a lifetime|incredible experience)\b", re.I), SPARKLE),
     (re.compile(r"\b(pray|hope|fingers crossed|bless)\b", re.I), PRAY),
     (re.compile(r"\b(confirmed|booked|all set|sorted|finalized|locked in)\b", re.I), CONFIRMED),
     (re.compile(r"\b(thanks?|thank you|ty|okay?|great|perfect|sure|got it|sounds good|cool|done)\b", re.I), THUMBS_UP),
+    # Casual small talk/greetings — checked late since it's low-signal and easily outranked by
+    # anything more specific said in the same message.
+    (re.compile(r"\b(hi|hello|hey|good morning|good afternoon|good evening|how are you)\b", re.I), SMILE),
     (re.compile(r"\b(haha+|hehe+|lol+|lmao|rofl|hilarious|funny)\b", re.I), LAUGH),
 ]
 
