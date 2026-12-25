@@ -9,17 +9,22 @@ Key settings:
                              default below and the system-message shape (see LLM_MODEL) — the
                              actual provider routing comes from LLM_MODEL's prefix, which litellm
                              reads (e.g. "anthropic/..." vs "bedrock/..." vs "sarvam/..."). Set
-                             both together when switching. Bedrock auth, read directly from the
-                             environment by litellm/boto3 (not config fields here) — either:
+                             both together when switching. Bedrock auth — litellm/boto3 read these
+                             from os.environ by AWS convention, so AWS_BEARER_TOKEN_BEDROCK and
+                             AWS_REGION_NAME are mirrored there from the fields below if set;
+                             either:
                                - AWS_BEARER_TOKEN_BEDROCK + AWS_REGION_NAME (a Bedrock API key
                                  from the console's "API keys" page — simplest), or
                                - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION_NAME
-                                 (an IAM user's access key, or an IAM role's env if on AWS compute)
+                                 (an IAM user's access key, or an IAM role's env if on AWS compute —
+                                 these two are not config fields here; set them directly if used)
     SARVAM_API_KEY         — required when LLM_PROVIDER=sarvam. From the Sarvam dashboard.
     LLM_MODEL              — litellm model string, default anthropic/claude-sonnet-5-5. For
-                             Bedrock, e.g. bedrock/in.anthropic.claude-sonnet-5-5 (Mumbai/India
-                             cross-region profile — the "in." prefix is region-specific; copy the
-                             exact id from the Bedrock console's Model catalog). For Sarvam, e.g.
+                             Bedrock, e.g. bedrock/global.anthropic.claude-sonnet-4-6 — model
+                             access is granted per account+region on Bedrock and newer models can
+                             show as available in the console while still being denied at call
+                             time, so verify with a real call before relying on a model/region.
+                             For Sarvam, e.g.
                              sarvam/sarvam-105b-conversations (tuned for casual multi-turn chat —
                              use sarvam/sarvam-105b instead only for its bigger 128K context or
                              deeper reasoning; it reads flatter/less warm in testing).
@@ -81,6 +86,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str
     openai_api_key: str = ""
     sarvam_api_key: str = ""
+    # Bedrock: litellm/boto3 read these two straight from os.environ (AWS convention), so
+    # they must be mirrored there below like the other provider keys, not just declared here.
+    aws_bearer_token_bedrock: str = ""
+    aws_region_name: str = ""
     # Which provider litellm's completion calls should use. The real routing comes from
     # LLM_MODEL's prefix (litellm reads that); this picks the prompt_caching_enabled default
     # below and the system-message shape (see build_messages). Switching provider = set this +
@@ -246,3 +255,7 @@ if settings.openai_api_key:
     os.environ.setdefault("OPENAI_API_KEY", settings.openai_api_key)
 if settings.sarvam_api_key:
     os.environ.setdefault("SARVAM_API_KEY", settings.sarvam_api_key)
+if settings.aws_bearer_token_bedrock:
+    os.environ.setdefault("AWS_BEARER_TOKEN_BEDROCK", settings.aws_bearer_token_bedrock)
+if settings.aws_region_name:
+    os.environ.setdefault("AWS_REGION_NAME", settings.aws_region_name)
