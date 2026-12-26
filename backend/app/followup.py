@@ -247,9 +247,11 @@ async def followup(request: FollowupRequest, http_request: Request) -> FollowupR
         told = f"They have already given: {', '.join(label for label, _ in known)}." if known else ""
         blocks.append({"type": "text", "text": FOLLOWUP_PROMPT.format(guide=_guide(attempt, total), known=told)})
         built.append({"role": "user", "content": "(The customer has not replied. Write the follow-up now.)"})
+        # GJ/MH/DL replies always go to Claude regardless of LLM_PROVIDER — see settings.multilingual_model.
+        model = settings.multilingual_model if region else settings.llm_model
         for _ in range(2):   # one rewrite if the draft asks for something already answered
             response = await litellm.acompletion(
-                model=settings.llm_model, messages=_enforce_cache_limits(built),
+                model=model, messages=_enforce_cache_limits(built),
                 max_tokens=MAX_OUTPUT_TOKENS,   # the model's hidden reasoning counts too: 200 cut replies off
                 num_retries=2, timeout=30)
             if getattr(response.choices[0], "finish_reason", None) == "length":

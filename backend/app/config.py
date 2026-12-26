@@ -32,6 +32,9 @@ Key settings:
                              you've verified cache support works there via litellm. Flip to true
                              once confirmed — no code change needed either way.
     WEB_SEARCH_MODEL       — Anthropic model for web search, default claude-haiku-4-5
+    MULTILINGUAL_MODEL     — Anthropic model for GJ/MH/DL region-tagged replies (app/region.py),
+                             default anthropic/claude-sonnet-5-5. Always Claude regardless of
+                             LLM_PROVIDER — see its field docstring.
     SYSTEM_PROMPT_FILE     — path to base system-prompt markdown file
     CORS_ORIGINS           — comma-separated list of allowed CORS origins
     PORT                   — uvicorn port
@@ -99,6 +102,11 @@ class Settings(BaseSettings):
     # None = auto (on for anthropic, off for bedrock until verified — see prompt_caching_enabled).
     prompt_cache_enabled: Optional[bool] = None
     web_search_model: str = "claude-haiku-4-5"
+    # The GJ/MH/DL multilingual reply style (app/region.py) always answers via this model,
+    # regardless of LLM_PROVIDER/LLM_MODEL — same carve-out as web_search_model above, for the
+    # same reason: tested and approved on Claude specifically, so switching the main provider
+    # must never silently change these replies.
+    multilingual_model: str = "anthropic/claude-sonnet-5-5"
     system_prompt_file: str = "data/knowledge_base.md"
     cors_origins: str = "http://localhost:5173"
     port: int = 8000

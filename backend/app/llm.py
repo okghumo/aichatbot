@@ -670,6 +670,7 @@ async def _run_tool_loop(
     session_id: str | None = None,
     handoff_state: dict | None = None,
     channel: str | None = None,
+    model_override: str | None = None,
 ) -> AsyncGenerator[str | tuple[str, str], None]:
     """Run the tool-calling loop as an async generator.
 
@@ -681,7 +682,12 @@ async def _run_tool_loop(
     endpoint passes a dict; the model's request_human_handoff call then sets
     handoff_state["reason"] — a side channel, so the yielded event shapes
     (and every existing consumer of them) are unchanged.
+
+    model_override, when set, is used in place of settings.llm_model for every
+    call in this loop — used by stream_chat_response to pin GJ/MH/DL replies to
+    Claude regardless of the main provider switch (see settings.multilingual_model).
     """
+    model = model_override or settings.llm_model
     t_loop_start = time.perf_counter()
     mcp_tools = await load_catalog_tools()
     bungee_query = _wants_bungee_summary(messages)
@@ -719,7 +725,7 @@ async def _run_tool_loop(
         should_force = (
             iteration < 1
             and mcp_tools
-            and settings.llm_model not in _forced_choice_rejected
+            and model not in _forced_choice_rejected
             and not is_hard_protected(_latest_user_message(messages))
             and _wants_catalog(messages)
         )
@@ -735,7 +741,7 @@ async def _run_tool_loop(
         safe_messages = _enforce_cache_limits(messages)
         
         call_kwargs = dict(
-            model=settings.llm_model,
+            model=model,
             messages=safe_messages,
             tools=iter_tools,
             max_tokens=MAX_OUTPUT_TOKENS,
@@ -751,7 +757,7 @@ async def _run_tool_loop(
             if iter_choice != "required" or "tool_choice" not in str(exc):
                 raise
             logger.warning("Model rejected forced tool_choice; retrying with auto (and not forcing again)")
-            _forced_choice_rejected.add(settings.llm_model)
+            _forced_choice_rejected.add(model)
             iter_choice = "auto"
             response = await litellm.acompletion(tool_choice=iter_choice, **call_kwargs)
 
@@ -789,7 +795,7 @@ async def _run_tool_loop(
             # (the website shows nothing; the CRM would send a blank message).
             logger.warning(
                 "Empty model response on iteration %d (finish_reason=%s, model=%s)",
-                iteration, finish_reason, settings.llm_model,
+                iteration, finish_reason, model,
             )
             if empty_retries < 1:
                 empty_retries += 1
@@ -977,10 +983,22 @@ async def stream_chat_response(
         )
         logger.info("build_messages took %.3fs (%d messages total)", time.perf_counter() - t0, len(messages))
 
+        # GJ/MH/DL replies always go to Claude (settings.multilingual_model), regardless of the
+        # main LLM_PROVIDER — same decision build_messages() already made for the system prompt;
+        # re-derived here (cheap, no new DB write) since build_messages doesn't return it.
+        region = None
+        if channel == "whatsapp":
+            _, region = region_from_messages(chat_messages)
+            if not region and session_id:
+                region = await get_region(session_id)
+            if region not in REGION_STYLES:
+                region = None
+        model_override = settings.multilingual_model if region else None
+
         token_count = 0
         assistant_content = []
         sanitizer = StreamSanitizer()
-        async for event in _run_tool_loop(messages, session_id, handoff_state, channel):
+        async for event in _run_tool_loop(messages, session_id, handoff_state, channel, model_override):
             if isinstance(event, tuple):
                 kind, delta = event
                 if kind == "retract":   # the loop discarded its draft: forget it (history + held-back tail)
