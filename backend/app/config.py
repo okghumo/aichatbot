@@ -35,6 +35,12 @@ Key settings:
     MULTILINGUAL_MODEL     — Anthropic model for GJ/MH/DL region-tagged replies (app/region.py),
                              default anthropic/claude-sonnet-5-5. Always Claude regardless of
                              LLM_PROVIDER — see its field docstring.
+    LLM_FALLBACK_MODEL     — optional litellm model string (e.g. bedrock/global.anthropic.claude-
+                             sonnet-4-6). When set, every chat completion call is routed through a
+                             litellm.Router: if LLM_MODEL (or MULTILINGUAL_MODEL) is rate-limited,
+                             times out, or errors, the request automatically retries against this
+                             model instead of failing outright. Blank (default) = off, unchanged
+                             behavior. Needs that model's own credentials configured too.
     SYSTEM_PROMPT_FILE     — path to base system-prompt markdown file
     CORS_ORIGINS           — comma-separated list of allowed CORS origins
     PORT                   — uvicorn port
@@ -107,6 +113,8 @@ class Settings(BaseSettings):
     # same reason: tested and approved on Claude specifically, so switching the main provider
     # must never silently change these replies.
     multilingual_model: str = "anthropic/claude-sonnet-5-5"
+    # Opt-in cross-provider fallback (see LLM_FALLBACK_MODEL above). Blank = disabled.
+    llm_fallback_model: str = ""
     system_prompt_file: str = "data/knowledge_base.md"
     cors_origins: str = "http://localhost:5173"
     port: int = 8000
@@ -267,3 +275,35 @@ if settings.aws_bearer_token_bedrock:
     os.environ.setdefault("AWS_BEARER_TOKEN_BEDROCK", settings.aws_bearer_token_bedrock)
 if settings.aws_region_name:
     os.environ.setdefault("AWS_REGION_NAME", settings.aws_region_name)
+
+# Optional cross-provider fallback (LLM_FALLBACK_MODEL) via litellm.Router: if the primary
+# model for a call (LLM_MODEL or MULTILINGUAL_MODEL) is rate-limited/times out/errors after
+# its own retries, the Router automatically retries the same request against the fallback
+# model instead of failing it. None when LLM_FALLBACK_MODEL is unset, so behavior is unchanged.
+llm_router: "litellm.Router | None" = None
+if settings.llm_fallback_model:
+    import litellm
+
+    _fallback_map: dict[str, list[str]] = {}
+    for _primary in {settings.llm_model, settings.multilingual_model}:
+        if _primary and _primary != settings.llm_fallback_model:
+            _fallback_map.setdefault(_primary, []).append(settings.llm_fallback_model)
+    _model_names = set(_fallback_map) | {settings.llm_fallback_model}
+    llm_router = litellm.Router(
+        model_list=[{"model_name": m, "litellm_params": {"model": m}} for m in _model_names],
+        fallbacks=[{k: v} for k, v in _fallback_map.items()],
+    )
+
+
+async def llm_acompletion(**kwargs):
+    """litellm.acompletion, routed through llm_router when LLM_FALLBACK_MODEL is set.
+
+    Drop-in replacement for a direct `litellm.acompletion(**kwargs)` call — same kwargs,
+    same return shape (including streaming). With no fallback configured this just calls
+    litellm.acompletion directly, so behavior is identical to before this existed.
+    """
+    import litellm
+
+    if llm_router is not None:
+        return await llm_router.acompletion(**kwargs)
+    return await litellm.acompletion(**kwargs)

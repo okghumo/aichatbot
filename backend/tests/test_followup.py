@@ -34,7 +34,7 @@ def _model(monkeypatch, text="Shall I check slots for your date? 🙂"):
         seen["messages"] = kw["messages"]
         return _Resp(text)
     monkeypatch.setattr(llm_module.litellm, "acompletion", fake)
-    monkeypatch.setattr("app.followup.litellm.acompletion", fake)
+    monkeypatch.setattr("app.followup.llm_acompletion", fake)
     return seen
 
 
@@ -79,7 +79,7 @@ def test_reply_is_text_without_emoji_and_the_guide_for_that_attempt_is_sent(monk
 def test_skips_without_calling_the_model(monkeypatch, messages, attempt, reason):
     async def boom(*_a, **_k):
         raise AssertionError("the model must not be called")
-    monkeypatch.setattr("app.followup.litellm.acompletion", boom)
+    monkeypatch.setattr("app.followup.llm_acompletion", boom)
     r = _post(messages, attempt).json()
     assert r["send"] is False and r["skip_reason"] == reason and r["reply"] == ""
 
@@ -87,7 +87,7 @@ def test_skips_without_calling_the_model(monkeypatch, messages, attempt, reason)
 def test_model_failure_is_reported_in_band(monkeypatch):
     async def boom(*_a, **_k):
         raise RuntimeError("down")
-    monkeypatch.setattr("app.followup.litellm.acompletion", boom)
+    monkeypatch.setattr("app.followup.llm_acompletion", boom)
     r = _post(BOT_LAST, 1)
     assert r.status_code == 200 and r.json()["send"] is False and r.json()["error"] == "followup_failed"
 
@@ -177,7 +177,7 @@ def _drafts(monkeypatch, *texts):
     async def fake(*_a, **kw):
         calls.append(kw["messages"])
         return _Resp(texts[min(len(calls), len(texts)) - 1])
-    monkeypatch.setattr("app.followup.litellm.acompletion", fake)
+    monkeypatch.setattr("app.followup.llm_acompletion", fake)
     return calls
 
 
@@ -220,6 +220,6 @@ def test_a_cut_off_reply_is_never_sent(monkeypatch):
         resp = _Resp("Aap ka")
         resp.choices[0].finish_reason = "length"
         return resp
-    monkeypatch.setattr("app.followup.litellm.acompletion", cut)
+    monkeypatch.setattr("app.followup.llm_acompletion", cut)
     r = _post(BOT_LAST, 1).json()
     assert (r["send"], r["reply"], r["error"]) == (False, "", "followup_failed")

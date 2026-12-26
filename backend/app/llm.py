@@ -24,7 +24,7 @@ from typing import AsyncGenerator
 import litellm
 
 from app import prompt_store
-from app.config import settings
+from app.config import settings, llm_acompletion
 
 logger = logging.getLogger(__name__)
 from app.mcp_client import ALLOWED_TOOLS as MCP_ALLOWED_TOOLS
@@ -750,7 +750,7 @@ async def _run_tool_loop(
             stream=True,
         )
         try:
-            response = await litellm.acompletion(tool_choice=iter_choice, **call_kwargs)
+            response = await llm_acompletion(tool_choice=iter_choice, **call_kwargs)
         except litellm.BadRequestError as exc:
             # Some models (e.g. claude-sonnet-5-5) reject forced tool_choice
             # ("any"/"tool"). Forcing is only a latency optimisation, so degrade to auto.
@@ -759,7 +759,7 @@ async def _run_tool_loop(
             logger.warning("Model rejected forced tool_choice; retrying with auto (and not forcing again)")
             _forced_choice_rejected.add(model)
             iter_choice = "auto"
-            response = await litellm.acompletion(tool_choice=iter_choice, **call_kwargs)
+            response = await llm_acompletion(tool_choice=iter_choice, **call_kwargs)
 
         # Consume the stream: yield content deltas in real-time, collect tool
         # calls incrementally so we can execute them after the stream ends.

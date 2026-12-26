@@ -11,12 +11,11 @@ Contract: CHAT_API.md section 12.9a.
 import logging
 import re
 
-import litellm
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.cache_limiter import _enforce_cache_limits
-from app.config import settings
+from app.config import settings, llm_acompletion
 from app.crm_chat import _require_key
 from app.emoji_limit import strip_emojis
 from app.handoff import detect_handoff
@@ -250,7 +249,7 @@ async def followup(request: FollowupRequest, http_request: Request) -> FollowupR
         # GJ/MH/DL replies always go to Claude regardless of LLM_PROVIDER — see settings.multilingual_model.
         model = settings.multilingual_model if region else settings.llm_model
         for _ in range(2):   # one rewrite if the draft asks for something already answered
-            response = await litellm.acompletion(
+            response = await llm_acompletion(
                 model=model, messages=_enforce_cache_limits(built),
                 max_tokens=MAX_OUTPUT_TOKENS,   # the model's hidden reasoning counts too: 200 cut replies off
                 num_retries=2, timeout=30)
