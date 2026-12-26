@@ -24,7 +24,7 @@ from typing import AsyncGenerator
 import litellm
 
 from app import prompt_store
-from app.config import settings, llm_acompletion
+from app.config import settings, llm_acompletion, prompt_caching_enabled_for
 
 logger = logging.getLogger(__name__)
 from app.mcp_client import ALLOWED_TOOLS as MCP_ALLOWED_TOOLS
@@ -542,7 +542,13 @@ async def build_messages(
     if channel == "whatsapp":
         # The female WhatsApp persona replaces the website's "Bucky" name; web never takes this branch.
         static_block = static_block.replace("Bucky", settings.whatsapp_persona_name)
-    cache_control = {"type": "ephemeral"} if settings.prompt_caching_enabled else None
+    # Keyed on the model THIS call actually uses (region -> multilingual_model), not just the
+    # main LLM_PROVIDER — otherwise MULTILINGUAL_MODEL pointed at a different provider than
+    # LLM_MODEL could get (or miss) a cache_control block meant for the other provider.
+    caching_enabled = (
+        prompt_caching_enabled_for(settings.multilingual_model) if region else settings.prompt_caching_enabled
+    )
+    cache_control = {"type": "ephemeral"} if caching_enabled else None
     static_cache_block = {"type": "text", "text": static_block}
     if cache_control:
         static_cache_block["cache_control"] = cache_control
@@ -556,7 +562,13 @@ async def build_messages(
         system_blocks.append(whatsapp_cache_block)
     system_blocks.append({"type": "text", "text": "\n\n".join(dynamic_parts)})
     # Sarvam's API (via litellm) 400s on a content-block-list system message; it wants one string.
-    if settings.system_prompt_as_string:
+    # Keyed on the model THIS call actually uses (region -> multilingual_model), not just the
+    # main LLM_PROVIDER — otherwise pointing only MULTILINGUAL_MODEL at Sarvam would 400.
+    wants_string_system_prompt = (
+        settings.multilingual_model.split("/", 1)[0] == "sarvam"
+        if region else settings.system_prompt_as_string
+    )
+    if wants_string_system_prompt:
         system_message = {"role": "system", "content": "\n\n".join(b["text"] for b in system_blocks)}
     else:
         system_message = {"role": "system", "content": system_blocks}
@@ -906,8 +918,10 @@ async def _run_tool_loop(
                 except Exception:
                     pass
 
-        # At the end of each tool-loop iteration, after appending tool results:
-        if messages and messages[-1].get("role") == "tool" and settings.prompt_caching_enabled:
+        # At the end of each tool-loop iteration, after appending tool results. Keyed on `model`
+        # (model_override or settings.llm_model) — the model THIS loop is actually calling, same
+        # as build_messages' cache_control decision above.
+        if messages and messages[-1].get("role") == "tool" and prompt_caching_enabled_for(model):
             last = messages[-1]
             messages[-1] = {
                 **last,

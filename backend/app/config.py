@@ -236,6 +236,20 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _multilingual_model_has_known_provider(self) -> "Settings":
+        """Same footgun as above, for MULTILINGUAL_MODEL: a typo'd or unsupported provider
+        prefix would otherwise only surface as a confusing litellm error on a GJ/MH/DL reply,
+        and only once someone writes in one of those languages.
+        """
+        prefix = self.multilingual_model.split("/", 1)[0]
+        if prefix not in ("anthropic", "bedrock", "sarvam"):
+            raise ValueError(
+                f"MULTILINGUAL_MODEL={self.multilingual_model!r} has an unrecognized provider "
+                f"prefix {prefix!r} — expected anthropic/..., bedrock/... or sarvam/<model-id>."
+            )
+        return self
+
     @property
     def cors_origins_list(self) -> list[str]:
         """CORS_ORIGINS as a list, split on commas, for use with CORSMiddleware."""
@@ -257,11 +271,26 @@ class Settings(BaseSettings):
         """Sarvam's API (via litellm) rejects a content-block-list system message with a 400 —
         it wants a single string there, unlike Anthropic/Bedrock. Confirmed by hand against the
         live API before wiring this in; see the Sarvam section of .env.example.
+
+        Reflects the main LLM_PROVIDER only. build_messages() doesn't use this directly — it
+        checks the model actually resolved for the call (region -> multilingual_model), since
+        that can be Sarvam even while LLM_PROVIDER stays anthropic/bedrock.
         """
         return self.llm_provider == "sarvam"
 
 
 settings = Settings()
+
+
+def prompt_caching_enabled_for(model: str) -> bool:
+    """Same policy as Settings.prompt_caching_enabled, but for a specific model string rather
+    than the main LLM_MODEL — use this wherever a call's model can differ from the main one
+    (MULTILINGUAL_MODEL, LLM_FALLBACK_MODEL), so a Bedrock/Sarvam call never gets a cache_control
+    block just because the main provider is Anthropic (or vice versa).
+    """
+    if settings.prompt_cache_enabled is not None:
+        return settings.prompt_cache_enabled
+    return model.split("/", 1)[0] == "anthropic"
 
 # litellm and the Anthropic SDK read credentials from os.environ. If a key
 # only came from a .env file (not an actual exported env var) it wouldn't be

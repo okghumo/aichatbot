@@ -110,6 +110,40 @@ def test_build_messages_keeps_block_list_for_anthropic(monkeypatch):
     assert isinstance(out[0]["content"], list)
 
 
+def test_build_messages_flattens_system_for_sarvam_multilingual_override(monkeypatch):
+    """MULTILINGUAL_MODEL=sarvam/... must flatten the system prompt even with
+    LLM_PROVIDER left on anthropic/bedrock — otherwise the Sarvam call 400s.
+    """
+    monkeypatch.setattr(settings, "llm_provider", "anthropic")
+    monkeypatch.setattr(settings, "multilingual_model", "sarvam/sarvam-105b-conversations")
+    msgs = [ChatMessage(role="user", content="Matheran ma shu karva jevu che? (GJ)")]
+    out = asyncio.run(llm_module.build_messages(msgs, channel="whatsapp"))
+    assert isinstance(out[0]["content"], str)
+
+
+def test_build_messages_drops_cache_control_for_bedrock_multilingual_override(monkeypatch):
+    """MULTILINGUAL_MODEL=bedrock/... must not get a cache_control block just because the
+    main LLM_PROVIDER (anthropic) defaults caching on — Bedrock caching is untested/off.
+    """
+    monkeypatch.setattr(settings, "llm_provider", "anthropic")
+    monkeypatch.setattr(settings, "prompt_cache_enabled", None)
+    monkeypatch.setattr(settings, "multilingual_model", "bedrock/global.anthropic.claude-sonnet-4-6")
+    msgs = [ChatMessage(role="user", content="Matheran ma shu karva jevu che? (GJ)")]
+    out = asyncio.run(llm_module.build_messages(msgs, channel="whatsapp"))
+    for block in out[0]["content"]:
+        assert "cache_control" not in block
+
+
+def test_multilingual_model_with_unknown_provider_prefix_is_rejected(monkeypatch):
+    """A typo'd/unsupported MULTILINGUAL_MODEL prefix must fail fast at startup, not surface
+    only once a GJ/MH/DL message actually triggers it.
+    """
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("MULTILINGUAL_MODEL", "openai/gpt-5")
+    with pytest.raises(ValidationError, match="MULTILINGUAL_MODEL"):
+        Settings(_env_file=None)
+
+
 def test_cache_limiter_tolerates_plain_string_tool_content():
     """When caching is disabled, tool-result content stays a plain string (not a block list) —
     _enforce_cache_limits must not crash on that shape.
