@@ -120,8 +120,6 @@ FOLLOWUP_PROMPT = (
     "the way the team texts.\n"
     "- Address them respectfully ('aap' or the same in their language). Use 'sir' or 'ma'am' only if this "
     "chat already used it for them; never guess.\n"
-    "- Use their first name once, naturally, ONLY if they gave it themselves anywhere in this chat. If "
-    "their name is not in the chat, do not use any name, placeholder, or ask for it.\n"
     "- NO emoji at all, and no dashes used as punctuation.\n"
     "- Never quote or invent a price, availability, discount or offer. Do not repeat an earlier message of "
     "yours word for word. Do not mention how long it has been, timers, or that this is automated.\n"

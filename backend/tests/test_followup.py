@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 from app import llm as llm_module
 from app import session_store
 from app.config import settings
-from app.followup import FOLLOWUP_PROMPT
 from app.main import app
 from app.rate_limit import _hits
 
@@ -224,8 +223,3 @@ def test_a_cut_off_reply_is_never_sent(monkeypatch):
     monkeypatch.setattr("app.followup.litellm.acompletion", cut)
     r = _post(BOT_LAST, 1).json()
     assert (r["send"], r["reply"], r["error"]) == (False, "", "followup_failed")
-
-
-def test_prompt_only_uses_a_name_the_customer_gave_themselves():
-    assert "ONLY if they gave it themselves" in FOLLOWUP_PROMPT
-    assert "do not use any name, placeholder, or ask for it" in FOLLOWUP_PROMPT
