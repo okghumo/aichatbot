@@ -67,6 +67,28 @@ def test_no_name_falls_back_to_the_whatsapp_persona_intro(monkeypatch):
     assert "Their first name is" not in system
 
 
+def test_the_persona_intro_is_not_always_the_same_sentence(monkeypatch):
+    """The prompt offers several phrasings and tells the model to vary them, not always pick
+    the same one - it can't guarantee the model's choice, but it must stop telling it to repeat
+    one fixed sentence every time."""
+    calls = _drafts(monkeypatch, "Hi, I'm Prachi from bucketlistt. Have you decided on the bungee?")
+    _post(BOT_LAST, 1)
+    system = str(calls[0][0]["content"])
+    assert "never the same sentence every time" in system
+    assert system.count("from bucketlistt") >= 3   # several example phrasings, not one canned line
+
+
+def test_a_persona_already_introduced_earlier_in_the_chat_is_not_reintroduced(monkeypatch):
+    chat = BOT_LAST + [
+        {"role": "assistant", "content": "Hi, I'm Prachi from bucketlistt. Have you decided on the bungee?"},
+    ]
+    calls = _drafts(monkeypatch, "Just checking, any thoughts on the bungee?")
+    r = _post(chat, 2).json()
+    assert r["send"] is True
+    system = str(calls[0][0]["content"])
+    assert "do NOT introduce yourself again" in system
+
+
 @pytest.mark.parametrize("bad_name", [
     "", "   ", "2", "A", "Rohit123", "N/A", "unknown", "Customer", "<script>alert(1)</script>",
 ])

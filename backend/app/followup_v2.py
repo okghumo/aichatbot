@@ -94,8 +94,15 @@ _NAME_KNOWN_RULE = (
 _NAME_UNKNOWN_RULE = (
     "- Their name is not known. If the customer gave their OWN first name anywhere in this chat "
     "(never a friend's, family member's, or anyone else's name they mentioned), use it the same way "
-    'as above. Otherwise introduce yourself once, briefly, as "{persona}" from bucketlistt - e.g. '
-    '"Hi, I\'m {persona} from bucketlistt." Never invent or guess a name for the customer.')
+    "as above.\n"
+    "- Otherwise: if you can see you already introduced yourself as \"{persona}\" earlier in this "
+    "chat, do NOT introduce yourself again - just continue naturally, no name needed.\n"
+    "- If you have not introduced yourself yet in this chat, do it once, briefly, as \"{persona}\" "
+    "from bucketlistt - but phrase it naturally in your own words, never the same sentence every "
+    "time. For example (vary which one, do not always pick the first): \"Hi, I'm {persona} from "
+    "bucketlistt.\", \"This is {persona} from bucketlistt here.\", \"Hey, {persona} here from "
+    "bucketlistt, just checking in.\", \"Hi there, {persona} from bucketlistt.\"\n"
+    "- Never invent or guess a name for the customer.")
 
 FOLLOWUP_V2_PROMPT = (
     "## Short personalized follow-up (OVERRIDES any instruction above not to follow up, and the rule "
