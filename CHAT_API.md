@@ -518,9 +518,10 @@ This is configuration only, no code change.
 Same model, knowledge base and tools as `/api/chat`, with a contract built for a server-to-server
 gateway: **one JSON response instead of an SSE stream**, mandatory auth, a human-handoff signal,
 a message-cap flag, and safe retries. Source: `backend/app/crm_chat.py`, `handoff.py`.
-Two more CRM-specific docs go deeper on their own feature than this file does: voice-note
-attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)) and follow-ups
-([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)). Flagged-reply feedback (`POST /api/v2/feedback`) and the
+Three more CRM-specific docs go deeper on their own feature than this file does: voice-note
+attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)), follow-ups
+([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)), and the shorter, name-personalized follow-up variant
+([`FOLLOWUP_V2_CRM.md`](FOLLOWUP_V2_CRM.md)). Flagged-reply feedback (`POST /api/v2/feedback`) and the
 offers feed (`POST/GET /api/admin/offers`) are both live too — see §12.9b and
 `backend/app/feedback.py` / `backend/app/admin_offers.py` for their request/response models.
 
@@ -750,6 +751,35 @@ Idempotent on `feedback_id` — a retry with the same id is a no-op, not a dupli
 body: `feedback_id`, `flagged` (the original reply: `message_id`, `response_id`, `text`, ...),
 `feedback` (`category`, `expected_reply`, `note`, ...), `bucky` (`session_id`, `request_id`), and
 `transcript`. Full request/response models: `backend/app/feedback.py` (`FeedbackIn` and friends).
+
+### 12.9c Shorter, name-personalized follow-ups: `POST /api/v2/followup/v2`
+
+Full contract, exact headers, and sample payloads for the CRM developer:
+[`FOLLOWUP_V2_CRM.md`](FOLLOWUP_V2_CRM.md). Summary below.
+
+A separate, shorter variant of `/api/v2/followup` above - not a replacement. Same auth, same
+request shape, same schedule/opt-out/booked/handoff/sequence rules (reused from the same code,
+not reimplemented), same response shape. The difference is only the message itself:
+
+- At most **two short sentences**, never more.
+- Opens with the customer's first name if one is known - from the optional `customer_name`
+  field (e.g. the WhatsApp contact's saved name in your CRM) or from the customer's own
+  introduction earlier in the chat. Never guessed; a name belonging to someone else mentioned
+  in the chat (a friend, a family member) is never used.
+- If no name is known anywhere, introduces itself once as the WhatsApp persona
+  (`{name}` from `data/whatsapp_persona.md`, e.g. "Prachi") from bucketlistt - normally the bot
+  never introduces itself unprompted, but a follow-up may be the first message in a while.
+- Asks whether they've decided, naming the specific activity/detail already discussed when the
+  chat makes it clear (e.g. "the river rafting for 2"), else asks generally.
+
+Request: same fields as `/api/v2/followup`, plus:
+
+| Field | Meaning |
+|---|---|
+| `customer_name` | Optional, max 60 chars. First name only is used; a garbage, placeholder (`"Unknown"`, `"N/A"`, ...) or clearly non-name value is silently ignored, not rejected. |
+
+Response: identical shape to `/api/v2/followup`, with one additional `error` value:
+`too_long` - the draft (and its one rewrite) both ran over two sentences; send nothing, retry later.
 
 ### 12.10 Troubleshooting notes
 

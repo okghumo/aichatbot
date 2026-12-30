@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 from app.mcp_client import ALLOWED_TOOLS as MCP_ALLOWED_TOOLS
 from app.mcp_client import BUNGEE_SUMMARY_TOOL, PAYMENT_TOOL, _DotDict, call_catalog_tool, load_catalog_tools
 from app.price_overview import offer_prompt, price_overview_text, should_send_overview
-from app.region import REGION_STYLES, region_from_messages, region_prompt
+from app.region import REGION_STYLES, region_from_messages, region_prompt, region_english_override_prompt, english_switch_signal
 from app.retriever import retrieve
 from app.schemas import ChatMessage
 from app.attachments import resolve_attachment
@@ -48,6 +48,7 @@ from app.tools import TOOL_SCHEMAS, dispatch_tool
 from app.session_store import (
     save_turn, should_prompt_login, mark_login_prompted, should_nudge_for_contact,
     save_verified_phone, get_message_count, mask_session_id, save_region, get_region,
+    save_region_switch, get_region_switch,
 )
 from app.stream_sanitizer import StreamSanitizer
 
@@ -435,14 +436,32 @@ async def build_messages(
     # State tag on the first message ("... (GJ)"): WhatsApp only. Strip it from what the model sees and
     # remember it, so the language holds even if the CRM later trims the history.
     region = None
+    switched_to_english = False
     if channel == "whatsapp":
-        chat_messages, region = region_from_messages(chat_messages)
+        chat_messages, tagged_region = region_from_messages(chat_messages)
+        region = tagged_region
         if region and session_id:
             await save_region(session_id, region)
         elif session_id:
             region = await get_region(session_id)
         if region not in REGION_STYLES:
             region = None
+        if region:
+            # The tagged first message is often an ad-flow template prefilled for the customer
+            # (see the test fixtures' canned "Hi! I want to book..."), not something they typed
+            # themselves — it says nothing about which language THEY choose, so it's excluded as
+            # evidence; only drop it when this call actually saw it (a tag was just found here).
+            eval_messages = chat_messages
+            if tagged_region:
+                first_user_idx = next((i for i, m in enumerate(chat_messages) if m.role == "user"), None)
+                if first_user_idx is not None:
+                    eval_messages = chat_messages[:first_user_idx] + chat_messages[first_user_idx + 1:]
+            signal = english_switch_signal(eval_messages, region)
+            switched_to_english = signal if signal is not None else (
+                await get_region_switch(session_id) if session_id else False
+            )
+            if session_id:
+                await save_region_switch(session_id, switched_to_english)
 
     # --- DYNAMIC block: everything that varies per call. Never mark this
     # cacheable — doing so would defeat the cache by changing the very prefix
@@ -537,7 +556,7 @@ async def build_messages(
         dynamic_parts.append(WHATSAPP_BOOKING_PROMPT)
         dynamic_parts.append(WHATSAPP_FORMAT_PROMPT)
     if region:
-        dynamic_parts.append(region_prompt(region))
+        dynamic_parts.append(region_english_override_prompt(region) if switched_to_english else region_prompt(region))
 
     if channel == "whatsapp":
         # The female WhatsApp persona replaces the website's "Bucky" name; web never takes this branch.
