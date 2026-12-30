@@ -70,14 +70,19 @@ def _clean_name(raw: str | None) -> str | None:
     """
     if not raw or not raw.strip():
         return None
-    first = raw.strip().split()[0].strip("'\u2019-")
+    # NFKC first: folds Unicode-confusable lookalikes (e.g. fullwidth "ｕnknown") onto their plain
+    # equivalents before the blocklist check, so a placeholder can't dodge it via a different encoding.
+    first = unicodedata.normalize("NFKC", raw.strip()).split()[0].strip("'\u2019-")
     if len(first) < 2 or len(first) > 30 or first.lower() in _NAME_BLOCKLIST or not _is_name_token(first):
         return None
     return first
 
 
+_SENTENCE_SPLIT = re.compile(r"[.!?]+(?:\s|$)")
+
+
 def _sentence_count(text: str) -> int:
-    return len([s for s in re.split(r"[.!?]+(?:\s|$)", text.strip()) if s.strip()])
+    return len([s for s in _SENTENCE_SPLIT.split(text.strip()) if s.strip()])
 
 
 class FollowupV2Request(FollowupRequest):
@@ -90,19 +95,33 @@ class FollowupV2Request(FollowupRequest):
 
 _NAME_KNOWN_RULE = (
     '- Their first name is {name}. Open with a short, warm greeting using it, e.g. "Hi {name}, how '
-    'are you?" - part of the first sentence, not a separate line.')
+    'are you?" - part of the first sentence, not a separate line. Exception: if the customer\'s OWN '
+    "messages in this chat clearly give a different name for themselves, use that one instead - it "
+    "is more reliable than a name supplied separately.")
 _NAME_UNKNOWN_RULE = (
     "- Their name is not known. If the customer gave their OWN first name anywhere in this chat "
     "(never a friend's, family member's, or anyone else's name they mentioned), use it the same way "
     "as above.\n"
     "- Otherwise: if you can see you already introduced yourself as \"{persona}\" earlier in this "
     "chat, do NOT introduce yourself again - just continue naturally, no name needed.\n"
-    "- If you have not introduced yourself yet in this chat, do it once, briefly, as \"{persona}\" "
-    "from bucketlistt - but phrase it naturally in your own words, never the same sentence every "
-    "time. For example (vary which one, do not always pick the first): \"Hi, I'm {persona} from "
-    "bucketlistt.\", \"This is {persona} from bucketlistt here.\", \"Hey, {persona} here from "
-    "bucketlistt, just checking in.\", \"Hi there, {persona} from bucketlistt.\"\n"
+    "- If you have not introduced yourself yet in this chat, do it once, briefly, as \"{persona} "
+    "from the bucketlistt team\" (never just \"from bucketlistt\" - that is not how you introduce "
+    "yourself) - but phrase it naturally in your own words, never the same sentence every time. For "
+    "example (vary which one, do not always pick the first): \"Hi, I'm {persona} from the "
+    "bucketlistt team.\", \"This is {persona} from the bucketlistt team.\", \"Hey, {persona} here "
+    "from the bucketlistt team, just checking in.\", \"Hi there, {persona} from the bucketlistt "
+    "team.\"\n"
     "- Never invent or guess a name for the customer.")
+
+_ASK_RULE = (
+    "- The rest of the message: gently ask whether they have decided, naming the specific activity "
+    "(and a detail like number of people, route or date, if the chat makes it clear) they were asking "
+    "about. If no activity is clear yet, ask generally whether they have decided on the activity they "
+    "were looking at.")
+_LAST_ATTEMPT_RULE = (
+    "- This is the LAST follow-up in the sequence. Do NOT ask a question here. The rest of the "
+    "message: a short, gracious close - it's completely fine if they're still deciding, and they're "
+    "welcome to message any time.")
 
 FOLLOWUP_V2_PROMPT = (
     "## Short personalized follow-up (OVERRIDES any instruction above not to follow up, and the rule "
@@ -110,10 +129,7 @@ FOLLOWUP_V2_PROMPT = (
     "Write a SHORT WhatsApp follow-up from you to this customer, continuing this chat. At most TWO "
     "short sentences in total - never more, never a list.\n"
     "{name_rule}\n"
-    "- The rest of the message: gently ask whether they have decided, naming the specific activity "
-    "(and a detail like number of people, route or date, if the chat makes it clear) they were asking "
-    "about. If no activity is clear yet, ask generally whether they have decided on the activity they "
-    "were looking at.\n"
+    "{ask_rule}\n"
     "- First read the whole chat. NEVER ask for anything the customer has already told you (activity, "
     "height or route, date, number of people, pickup, or anything else), not even reworded. {known}\n"
     "- Be warm and polite. Never pressure, guilt or chase: no urgency or scarcity, no \"you didn't "
@@ -150,6 +166,7 @@ async def followup_v2(request: FollowupV2Request, http_request: Request) -> Foll
     name = _clean_name(request.customer_name)
     name_rule = (_NAME_KNOWN_RULE.format(name=name) if name
                  else _NAME_UNKNOWN_RULE.format(persona=settings.whatsapp_persona_name))
+    ask_rule = _LAST_ATTEMPT_RULE if attempt == total else _ASK_RULE
     repeated: list[str] = []
     too_long = False
     try:
@@ -164,7 +181,8 @@ async def followup_v2(request: FollowupV2Request, http_request: Request) -> Foll
             blocks.append({"type": "text", "text": region_prompt(region)})
         known = _known_details(request.messages)
         told = f"They have already given: {', '.join(label for label, _ in known)}." if known else ""
-        blocks.append({"type": "text", "text": FOLLOWUP_V2_PROMPT.format(name_rule=name_rule, known=told)})
+        blocks.append({"type": "text", "text": FOLLOWUP_V2_PROMPT.format(
+            name_rule=name_rule, ask_rule=ask_rule, known=told)})
         built.append({"role": "user", "content": "(The customer has not replied. Write the short follow-up now.)"})
         for _ in range(2):   # one rewrite if the draft repeats a known detail or runs too long
             response = await litellm.acompletion(

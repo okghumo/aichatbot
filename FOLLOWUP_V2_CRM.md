@@ -1,5 +1,11 @@
 # WhatsApp follow-ups v2: guide for the CRM developer
 
+> **Note on the URL:** the two "v2"s in `/api/v2/followup/v2` mean different things. The first
+> (`/api/v2/...`) is the chat API generation — shared with every other endpoint in this system,
+> including the still-live `/api/v2/followup`. The second (`.../v2`) is this specific
+> follow-up endpoint's own variant. They are unrelated; don't confuse the plain
+> `/api/v2/followup` (still live, documented in `FOLLOWUP_CRM.md`) with this one.
+
 `POST /api/v2/followup/v2` is a **separate, additional** endpoint — it does not replace
 `POST /api/v2/followup`. Both exist and both work; you choose which one to call. Everything
 about timers, customer state, opt-out tracking, the 24-hour WhatsApp window and schedule
@@ -7,13 +13,29 @@ rules is **identical** to v1 and documented in [`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.
 that first (Parts 1 and the "What can go wrong" table apply unchanged). This doc covers only
 what is different: the message itself, the one new request field, and the exact contract.
 
+**Two rules from `FOLLOWUP_CRM.md` matter even more here, so we restate them:**
+- **No rate limiting beyond a shared per-key cap** — same as v1, this endpoint has no
+  per-customer or per-call throttle of its own; cap your own call volume (see
+  `FOLLOWUP_CRM.md` §6 "Recommended limits" and §2 rule 6 on locking per (chat, attempt)).
+- **If you run v1 and v2 side by side** (e.g. during a gradual switch-over), make sure your
+  per-(chat, attempt) send-lock key does **not** include which endpoint you called. Lock by
+  `session_id` + `attempt` only — v1 and v2 are not mutually exclusive for the same attempt,
+  so an endpoint-specific lock key could let both fire for the same customer.
+- **Rule 7 from `FOLLOWUP_CRM.md` ("store the follow-up in the history as an assistant
+  message and include it next time") is how v2 knows not to introduce itself twice.** There is
+  no separate server-side memory of who it already greeted — it only avoids repeating its
+  "I'm {persona} from the bucketlistt team" intro because it can see its own earlier reply in
+  the `messages` you send back on the next call. Skip that rule and it will reintroduce itself
+  every attempt.
+
 ## What's different from v1
 
 | | v1 (`/api/v2/followup`) | v2 (`/api/v2/followup/v2`) |
 |---|---|---|
 | Message length | ~1 line, under 150 characters | **At most 2 short sentences** |
 | Greeting | No name used | **Uses the customer's first name** if known |
-| No name known | Just asks the question | **Introduces itself** once as "Prachi from bucketlistt" (varies the wording, never repeats the intro twice in one chat) |
+| No name known | Just asks the question | **Introduces itself** once as "{persona} from the bucketlistt team" (varies the wording, never repeats the intro twice in one chat) |
+| Last attempt | Gracious close, no question (same as v1 always does) | Same: no question on the final attempt |
 | New request field | — | `customer_name` (optional) |
 | New error value | — | `too_long` |
 | Everything else (auth, schedule, opt-out/booked/handoff checks, 24h window, skip reasons) | same | same |
@@ -124,7 +146,7 @@ Identical shape to v1's response. Every field is always present.
 ```json
 {
   "send": true,
-  "reply": "Hi, I'm Prachi from bucketlistt. Have you decided on the bungee jump yet?",
+  "reply": "Hi, I'm Prachi from the bucketlistt team. Have you decided on the bungee jump yet?",
   "attempt": 1,
   "total": 2,
   "template_required": false,

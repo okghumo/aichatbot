@@ -58,12 +58,42 @@ def test_crm_supplied_name_is_used_and_takes_only_the_first_word(monkeypatch):
     assert "Their first name is Rohit." in system
 
 
+def test_a_name_the_customer_gave_themselves_can_override_the_crm_supplied_one(monkeypatch):
+    calls = _drafts(monkeypatch, "Hi Amit, have you decided on the bungee?")
+    _post(BOT_LAST, 1, name="Rohit").json()
+    system = str(calls[0][0]["content"])
+    assert "use that one instead" in system
+
+
+@pytest.mark.parametrize("placeholder", ["unknown", "Unknown", "UNKNOWN", "\uff55nknown"])  # fullwidth u
+def test_unicode_confusable_placeholders_are_all_rejected(placeholder):
+    assert _clean_name(placeholder) is None
+
+
+def test_the_last_attempt_asks_no_question(monkeypatch):
+    calls = _drafts(monkeypatch, "Totally fine either way, message any time.")
+    r = _post(BOT_LAST, 2).json()   # default schedule has total=2, so attempt 2 is the last
+    assert r["send"] is True
+    system = str(calls[0][0]["content"])
+    assert "Do NOT ask a question here" in system
+    assert "gently ask whether they have decided" not in system
+
+
+def test_a_middle_attempt_still_asks(monkeypatch):
+    calls = _drafts(monkeypatch, "Hi, have you decided on the bungee?")
+    r = _post(BOT_LAST, 1).json()   # attempt 1 of 2 - not the last
+    assert r["send"] is True
+    system = str(calls[0][0]["content"])
+    assert "gently ask whether they have decided" in system
+    assert "Do NOT ask a question here" not in system
+
+
 def test_no_name_falls_back_to_the_whatsapp_persona_intro(monkeypatch):
-    calls = _drafts(monkeypatch, "Hi, I'm Prachi from bucketlistt. Have you decided on the bungee?")
+    calls = _drafts(monkeypatch, "Hi, I'm Prachi from the bucketlistt team. Have you decided on the bungee?")
     r = _post(BOT_LAST, 1).json()
     assert r["send"] is True
     system = str(calls[0][0]["content"])
-    assert 'as "Prachi" from bucketlistt' in system
+    assert 'as "Prachi from the bucketlistt team"' in system
     assert "Their first name is" not in system
 
 
@@ -71,11 +101,13 @@ def test_the_persona_intro_is_not_always_the_same_sentence(monkeypatch):
     """The prompt offers several phrasings and tells the model to vary them, not always pick
     the same one - it can't guarantee the model's choice, but it must stop telling it to repeat
     one fixed sentence every time."""
-    calls = _drafts(monkeypatch, "Hi, I'm Prachi from bucketlistt. Have you decided on the bungee?")
+    calls = _drafts(monkeypatch, "Hi, I'm Prachi from the bucketlistt team. Have you decided on the bungee?")
     _post(BOT_LAST, 1)
     system = str(calls[0][0]["content"])
     assert "never the same sentence every time" in system
-    assert system.count("from bucketlistt") >= 3   # several example phrasings, not one canned line
+    # several example phrasings, not one canned line - and never the old "from bucketlistt" (no "team") wording
+    assert system.count("from the bucketlistt team") >= 3
+    assert "from bucketlistt.\"" not in system and "from bucketlistt\\'" not in system
 
 
 def test_a_persona_already_introduced_earlier_in_the_chat_is_not_reintroduced(monkeypatch):
