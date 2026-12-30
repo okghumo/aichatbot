@@ -172,11 +172,15 @@ def test_sanitizer_releases_output_progressively_once_past_the_tail_window():
     # response ends.
     s = StreamSanitizer()
     released_before_flush = ""
-    for word in ["This ", "is ", "a ", "longer ", "reply ", "well ", "past ", "the ", "buffer ", "window."]:
+    words = ["This ", "is ", "a ", "much ", "longer ", "reply ", "that ", "goes ", "well ", "past ",
+             "the ", "buffer ", "window ", "so ", "there ", "is ", "plenty ", "of ", "text ", "to ",
+             "release ", "before ", "the ", "stream ", "actually ", "ends, ", "comfortably ", "over ",
+             "one ", "hundred ", "and ", "sixty ", "characters ", "long ", "in ", "total, ", "see."]
+    for word in words:
         released_before_flush += s.feed(word)
     assert released_before_flush != ""  # something came out before flush(), not just at the end
     full = released_before_flush + s.flush()
-    assert full == "This is a longer reply well past the buffer window."
+    assert full == "".join(words)
 
 
 def test_sanitizer_strips_upper_case_id():
@@ -301,6 +305,84 @@ def test_sanitizer_does_not_log_for_clean_output(caplog):
         s.feed("**Jumpin Heights** — nice pick")
         s.flush()
     assert caplog.records == []
+
+
+# --- StreamSanitizer link-glue fix (§3.1) ---------------------------------
+
+_GLUED_URL = "https://www.bucketlistt.com/rishikesh/splash-bungy-111m-with-video"
+
+
+def test_sanitizer_inserts_space_between_a_link_and_a_glued_word():
+    # Live bug report: exactly this text rendered as one broken merged link on
+    # WhatsApp because nothing separated the link from the next sentence.
+    s = StreamSanitizer()
+    out = s.feed(f"{_GLUED_URL}Pictures ani clips tithe sagle distील.") + s.flush()
+    assert out == f"{_GLUED_URL} Pictures ani clips tithe sagle distील."
+
+
+def test_sanitizer_does_not_touch_an_already_separated_link():
+    s = StreamSanitizer()
+    out = s.feed(f"Check it out: {_GLUED_URL} - lots of photos there.") + s.flush()
+    assert out == f"Check it out: {_GLUED_URL} - lots of photos there."
+
+
+def test_sanitizer_does_not_add_a_trailing_space_to_a_link_at_the_very_end():
+    s = StreamSanitizer()
+    out = s.feed(f"Here you go: {_GLUED_URL}") + s.flush()
+    assert out == f"Here you go: {_GLUED_URL}"
+    assert not out.endswith(" ")
+
+
+def test_sanitizer_inserts_space_before_glued_devanagari_script():
+    s = StreamSanitizer()
+    out = s.feed(f"{_GLUED_URL}देखें") + s.flush()
+    assert out == f"{_GLUED_URL} देखें"
+
+
+def test_sanitizer_does_not_corrupt_a_maps_link_with_a_capitalized_query_string():
+    # Regression: an earlier draft of this fix excluded ALL uppercase from a
+    # link's character class, which would have cut this Maps link in half -
+    # its query string legitimately embeds a capitalized place name - and
+    # inserted a bogus space inside it ("?q= Jumpin+Heights..."). The
+    # uppercase-exclusion only applies to bucketlistt.com's own lowercase-only
+    # product/page slugs, never to other domains.
+    s = StreamSanitizer()
+    maps_url = "https://maps.google.com/?q=Jumpin+Heights+Rishikesh"
+    out = s.feed(f"Here's the map: {maps_url} see you there!") + s.flush()
+    assert out == f"Here's the map: {maps_url} see you there!"
+    assert "?q= Jumpin" not in out
+
+
+def test_sanitizer_glued_link_fix_even_when_split_across_chunks():
+    s = StreamSanitizer()
+    out = "".join([
+        s.feed(_GLUED_URL[:40]),
+        s.feed(_GLUED_URL[40:]),
+        s.feed("Pictures ani clips"),
+        s.flush(),
+    ])
+    assert out == f"{_GLUED_URL} Pictures ani clips"
+
+
+@pytest.mark.parametrize("chunk_size", [1, 2, 3, 5, 7, 11, 16, 40, 1000])
+def test_sanitizer_link_glue_fix_correct_at_every_chunk_size(chunk_size):
+    reply = f"Check this out: {_GLUED_URL}Pictures ani clips tithe sagle distील."
+    expected = f"Check this out: {_GLUED_URL} Pictures ani clips tithe sagle distील."
+    s = StreamSanitizer()
+    chunks = [reply[i : i + chunk_size] for i in range(0, len(reply), chunk_size)]
+    out = "".join(s.feed(c) for c in chunks) + s.flush()
+    assert out == expected
+
+
+def test_sanitizer_link_glue_fix_does_not_disturb_the_other_two_jobs():
+    # All three jobs share one buffer/regex pass - make sure the new one didn't
+    # disturb dash mapping or id stripping running alongside it.
+    s = StreamSanitizer()
+    out = s.feed(f"20–130 kg — {_GLUED_URL}Pictures and 66f1a2b3c4d5e6f7a8b9c0d1 raw") + s.flush()
+    assert "20-130 kg , " in out
+    assert f"{_GLUED_URL} Pictures" in out
+    assert "66f1a2b3c4d5e6f7a8b9c0d1" not in out
+    assert "—" not in out and "–" not in out
 
 
 # --- _latest_user_message / _wants_catalog (§3.3 tool-choice gate) --------

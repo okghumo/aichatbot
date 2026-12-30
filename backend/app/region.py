@@ -3,6 +3,10 @@
 The CRM/ad flow appends a two-letter state code in brackets. It picks the reply language for the whole
 chat (Roman script only, no native script): GJ Gujarati, MH Marathi, DL Hinglish. The tag is removed
 from what the model sees so it is never echoed. Add a state by adding a REGION_STYLES entry.
+
+If the customer keeps replying in plain English with no trace of the tagged language, english_switch_signal()
+flips the reply language to English (one marker word anywhere reverts it instantly) — see llm.py's use of
+save_region_switch/get_region_switch for how that survives a trimmed history.
 """
 import re
 
@@ -55,6 +59,43 @@ def region_from_messages(messages: list[ChatMessage]) -> tuple[list[ChatMessage]
     return cleaned, code
 
 
+# Distinctive Roman-script grammar/pronoun words for each region's language. An English sentence
+# won't contain these by accident, so even one is a reliable "still regional" signal. Their absence
+# is weaker evidence (an all-English price/place-name message has none either), so the caller only
+# treats that as a real "switched to English" signal after it repeats across messages.
+_LANGUAGE_MARKERS = {
+    "MH": {"tumhi", "tumhala", "tumche", "aahe", "aahat", "mala", "tyala", "kiti", "kuthe", "kay",
+           "changla", "changle", "karte", "karto", "sangte", "sangto", "pathavte", "pathavto",
+           "nahi", "ani", "mi", "kadhi", "konti", "konta", "zala", "zali", "dete", "deto"},
+    "GJ": {"tame", "tamne", "tamaru", "chhe", "chho", "hu", "shu", "ketla", "ketlu", "kyare",
+           "karish", "karso", "mane", "aapo", "joie", "nathi", "thi"},
+    "DL": {"aap", "hoon", "hai", "karen", "bata", "kitna", "kitne", "kaise", "mujhe", "kripya",
+           "haan", "nahin", "accha", "thik"},
+}
+
+
+def _language_signal(text: str, code: str) -> str:
+    """'regional' if a marker word is present, 'english' if the message is long enough to judge
+    and has none, else 'neutral' (too short/ambiguous — a bare "ok", a number, a name)."""
+    words = re.findall(r"[a-z']+", text.lower())
+    if any(w in _LANGUAGE_MARKERS.get(code, ()) for w in words):
+        return "regional"
+    return "english" if len(words) >= 4 else "neutral"
+
+
+def english_switch_signal(messages: list[ChatMessage], code: str) -> bool | None:
+    """Whether the customer's own messages show they've switched to plain English: True once two
+    messages in a row carry no trace of the tagged language, False the moment one shows a marker
+    word again, or None when there's no usable evidence yet — the caller should keep whatever was
+    last decided."""
+    signals = [s for s in (_language_signal(m.content, code) for m in messages if m.role == "user") if s != "neutral"]
+    if not signals:
+        return None
+    if signals[-1] == "regional":
+        return False
+    return True if signals[-2:] == ["english", "english"] else None
+
+
 def region_prompt(code: str) -> str:
     language, detail = REGION_STYLES[code]
     return (
@@ -68,4 +109,15 @@ def region_prompt(code: str) -> str:
         "Never guess a Gujarati/Marathi word.\n"
         "- Never mention the customer's state, region or any tag, and do not claim to be from there.\n"
         "- Everything else (short messages, honesty rules, handoff, no discount promises) stays as above."
+    )
+
+
+def region_english_override_prompt(code: str) -> str:
+    """Used instead of region_prompt() once english_switch_signal() detects a real switch."""
+    language, _ = REGION_STYLES[code]
+    return (
+        "## Reply language — customer switched to English\n"
+        f"This customer was tagged for {language}, but their last two messages were plain English "
+        "with no trace of it, so reply in English now (the normal 'mirror the user' rule applies "
+        "again). If they write back in that language, mirror them and go back to it."
     )

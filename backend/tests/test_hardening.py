@@ -53,6 +53,25 @@ def test_valid_key_has_a_total_ceiling(monkeypatch):
     assert codes == [422, 422, 429]   # 422 = got past the limiter into validation
 
 
+@pytest.mark.parametrize("path", ["/api/v2/followup", "/api/v2/followup/v2"])
+def test_partner_key_does_not_authenticate_followup(monkeypatch, path):
+    """PARTNER_API_KEY is scoped to chat endpoints only (rate_limit.CHAT_PATHS); adding the
+    follow-up paths to the rate-limit scope must not also widen partner-key authorization."""
+    monkeypatch.setattr(settings, "partner_api_key", "p")
+    r = client.post(path, json={**BODY, "attempt": 1}, headers={"Authorization": "Bearer p"})
+    assert r.status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/api/v2/followup", "/api/v2/followup/v2"])
+def test_followup_endpoints_are_rate_limited_too(monkeypatch, path):
+    """Both follow-up endpoints do LLM work per call with no idempotency lock of their own -
+    they must share the same per-key ceiling as the rest of the CRM surface, not be exempt."""
+    monkeypatch.setattr(rate_limit, "KEY_LIMIT_PER_MINUTE", 2)
+    ok = {"Authorization": "Bearer k"}
+    codes = [client.post(path, json={"messages": [], "attempt": 1}, headers=ok).status_code for _ in range(3)]
+    assert codes == [422, 422, 429]   # 422 = got past the limiter into validation (empty messages)
+
+
 def test_idle_buckets_are_swept(monkeypatch):
     monkeypatch.setattr(rate_limit, "_MAX_TRACKED", 2)
     for i in range(5):

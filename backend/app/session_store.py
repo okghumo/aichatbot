@@ -213,6 +213,29 @@ async def get_region(session_id: str) -> str | None:
         return None
 
 
+async def save_region_switch(session_id: str, switched: bool) -> None:
+    """Remember whether a tagged customer has switched to plain English, so it survives a trimmed
+    history the same way the region tag itself does."""
+    if not redis_client or not session_id:
+        return
+    try:
+        key = f"session:{session_id}"
+        await redis_client.hset(key, "region_switched", "1" if switched else "0")
+        await redis_client.expire(key, settings.session_ttl_seconds)
+    except Exception as e:
+        logger.error(f"Failed to save region switch: {e}")
+
+
+async def get_region_switch(session_id: str) -> bool:
+    if not redis_client or not session_id:
+        return False
+    try:
+        return await redis_client.hget(f"session:{session_id}", "region_switched") == "1"
+    except Exception as e:
+        logger.error(f"Failed to read region switch: {e}")
+        return False
+
+
 async def find_idle_sessions(idle_seconds: int) -> list[str]:
     """Session ids idle >= idle_seconds, with at least one turn, not yet
     summarized. Used by the dashboard idle-scan loop (see app/dashboard.py)

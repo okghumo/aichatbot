@@ -22,6 +22,9 @@ CHAT_LIMIT_PER_MINUTE = settings.chat_limit_per_minute
 KEY_LIMIT_PER_MINUTE = settings.chat_key_limit_per_minute
 CHAT_PATH = "/api/chat"
 CHAT_PATHS = (CHAT_PATH, "/api/v2/chat", "/api/v2/chat/stream")
+# Rate-limited but NOT in CHAT_PATHS: those also scope PARTNER_API_KEY, which the follow-up
+# endpoints never accept (CHAT_API_KEY only - see app/followup.py / app/followup_v2.py).
+RATE_LIMITED_PATHS = CHAT_PATHS + ("/api/v2/followup", "/api/v2/followup/v2")
 _KEY_BUCKET = "__valid_key__"
 _MAX_TRACKED = 10_000  # sweep idle buckets past this, so spoofed/rotating IPs can't grow memory forever
 
@@ -80,7 +83,7 @@ def _over_limit(bucket: str, limit: int) -> bool:
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if request.url.path not in CHAT_PATHS:
+        if request.url.path not in RATE_LIMITED_PATHS:
             return await call_next(request)
 
         if caller := chat_caller(request):
