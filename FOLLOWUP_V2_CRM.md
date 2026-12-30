@@ -14,9 +14,10 @@ that first (Parts 1 and the "What can go wrong" table apply unchanged). This doc
 what is different: the message itself, the one new request field, and the exact contract.
 
 **Two rules from `FOLLOWUP_CRM.md` matter even more here, so we restate them:**
-- **No rate limiting beyond a shared per-key cap** — same as v1, this endpoint has no
-  per-customer or per-call throttle of its own; cap your own call volume (see
-  `FOLLOWUP_CRM.md` §6 "Recommended limits" and §2 rule 6 on locking per (chat, attempt)).
+- **There's no per-customer or per-attempt throttle, only the shared per-key ceiling** (see
+  "Rate limiting" below) — so you still need your own locking per (chat, attempt) and your own
+  sensible call-volume limits; the server-side cap is a safety net, not a substitute (see
+  `FOLLOWUP_CRM.md` §6 "Recommended limits" and §2 rule 6).
 - **If you run v1 and v2 side by side** (e.g. during a gradual switch-over), make sure your
   per-(chat, attempt) send-lock key does **not** include which endpoint you called. Lock by
   `session_id` + `attempt` only — v1 and v2 are not mutually exclusive for the same attempt,
@@ -40,25 +41,57 @@ what is different: the message itself, the one new request field, and the exact 
 | New error value | — | `too_long` |
 | Everything else (auth, schedule, opt-out/booked/handoff checks, 24h window, skip reasons) | same | same |
 
-## Authentication — no new key needed
+## Authentication — reuses the existing `CHAT_API_KEY` env var, no new key
 
-**Reuses your existing `CHAT_API_KEY`.** This is the same key you already send to
-`/api/v2/chat`, `/api/v2/followup` and `/api/v2/feedback` — there is no separate key for v2,
-and you do not need to request or configure a new one.
+**This endpoint reuses your existing `CHAT_API_KEY`.** It is the exact same key you already
+send to `/api/v2/chat`, `/api/v2/followup` and `/api/v2/feedback` — there is no separate key
+for v2, and you do not need to request or configure a new one.
 
 ```
 Authorization: Bearer <CHAT_API_KEY>
 Content-Type: application/json
 ```
 
+**Where the value comes from, on the server, factually (no new code was written for this —
+it reuses the server's existing settings and auth check):**
+
+- The server reads it from the `CHAT_API_KEY` entry in its `.env` file (or the process
+  environment, which takes precedence). Settings loading: `backend/app/config.py`,
+  `Settings.chat_api_key: str = ""`, via
+  `model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")`
+  — standard `pydantic-settings` env binding, case-insensitive match on the field name.
+- The auth check itself, shared by every `/api/v2/*` CRM endpoint including this one
+  (`backend/app/crm_chat.py`):
+  ```python
+  def _require_key(http_request: Request) -> None:
+      if not settings.chat_api_key:
+          raise HTTPException(503, "CRM chat API not configured (set CHAT_API_KEY)")
+      if not has_valid_chat_key(http_request):
+          raise HTTPException(401, "Unauthorized")
+  ```
+  `followup_v2.py`'s route handler calls this exact function (`from app.crm_chat import
+  _require_key`) as its first line — nothing endpoint-specific, nothing hardcoded.
 - Missing or wrong key → `401 Unauthorized`.
 - `CHAT_API_KEY` not configured on the server at all → `503` (tells you the feature is off,
   not that your key is wrong).
 - Same key works on every `/api/v2/*` endpoint — nothing endpoint-specific to rotate or manage.
+- **The actual key value is never written in this document, in code, or in any commit.**
+  It lives only in the server's `.env` file / deployment secret store. Get the current value
+  from whoever manages that deployment, over a secure channel — not from this file.
 
 *(Why reuse it rather than issue a new one: v2 is called by the same system, with the same
 trust level, for the same purpose as v1 — a second key would add an operational burden with
 no security benefit.)*
+
+## Rate limiting
+
+Both `/api/v2/followup` and `/api/v2/followup/v2` share the same per-key ceiling as the rest
+of the CRM surface: **`CHAT_KEY_LIMIT_PER_MINUTE`, default 120 requests/minute combined across
+all `/api/v2/*` calls using your key** (`backend/app/rate_limit.py`,
+`RateLimitMiddleware` + `RATE_LIMITED_PATHS`). Going over it returns `429 Too Many Requests`
+with `{"detail": "Too many requests. Please slow down."}`. This is a shared ceiling across
+*all* your CRM traffic (chat, follow-ups, feedback) — it is not a separate budget per
+endpoint, so factor follow-up call volume into your total request rate.
 
 ## Endpoint
 
@@ -208,6 +241,36 @@ attempt in the same chat if it already introduced itself once.)
 
 Same as v1: `401` (missing/wrong key), `422` (invalid body — e.g. `customer_name` over 60
 characters, or the same message/attempt validation as v1), `503` (`CHAT_API_KEY` not configured).
+
+## Trigger policy: when to call this endpoint
+
+**This is a requirement for how *your* system should schedule its calls — it is not something
+the backend enforces or schedules itself.** As with v1, Bucky never calls itself; the CRM
+"owns the clock and the sending" (see `FOLLOWUP_CRM.md`'s opening line). Nothing in this
+codebase has a concept of "labels" — that is entirely your CRM's own tagging system, not a
+field this API reads or validates. Document it here only because it's the agreed trigger
+rule for this integration:
+
+- **Scope:** only chats tagged with your **top 5 labels**. *(Which 5 labels exactly is CRM
+  business configuration we don't have visibility into from this codebase — list them here
+  once agreed, e.g.: `<label 1>`, `<label 2>`, `<label 3>`, `<label 4>`, `<label 5>`. Everything
+  else in this doc works the same regardless of which labels you pick; this section is a
+  placeholder until that list is confirmed.)*
+- **Frequency:** once per day, for each in-scope chat that's still open and eligible (not
+  opted out, not booked, not handed off — same eligibility rules as always; see
+  `FOLLOWUP_CRM.md` §1).
+- **Time:** **08:30 IST** (India Standard Time, UTC+5:30) — i.e. **03:00 UTC**. Schedule your
+  own cron/trigger in whichever timezone your system runs in and convert accordingly; the
+  backend has no timezone awareness of its own for this endpoint, it only responds to whatever
+  `attempt`/schedule state you send it.
+- **Interaction with the existing attempt schedule:** this daily 8:30 IST trigger is an
+  *additional, CRM-side* cadence on top of (not instead of) the existing per-chat
+  `FOLLOWUP_SCHEDULE_MINUTES` timers (§2 "Timer rules" in `FOLLOWUP_CRM.md`) — decide whether
+  this daily call should advance a chat's own `attempt` counter or run as a separate
+  label-scoped campaign with its own counter; the API itself does not distinguish between the
+  two, it just answers whatever `attempt` number you send for that `session_id`.
+- **Quiet hours / recommended limits** from `FOLLOWUP_CRM.md` §6 still apply — 08:30 IST is
+  inside the suggested 9 pm–9 am quiet-hours exclusion, so no conflict there.
 
 ## Quick checklist for switching a CRM flow from v1 to v2
 
