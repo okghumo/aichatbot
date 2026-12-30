@@ -518,9 +518,10 @@ This is configuration only, no code change.
 Same model, knowledge base and tools as `/api/chat`, with a contract built for a server-to-server
 gateway: **one JSON response instead of an SSE stream**, mandatory auth, a human-handoff signal,
 a message-cap flag, and safe retries. Source: `backend/app/crm_chat.py`, `handoff.py`.
-Two more CRM-specific docs go deeper on their own feature than this file does: voice-note
-attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)) and follow-ups
-([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)). Flagged-reply feedback (`POST /api/v2/feedback`) and the
+Three more CRM-specific docs go deeper on their own feature than this file does: voice-note
+attachments ([`VOICE_NOTES_CRM.md`](VOICE_NOTES_CRM.md)), follow-ups
+([`FOLLOWUP_CRM.md`](FOLLOWUP_CRM.md)), and the shorter, name-personalized follow-up variant
+([`FOLLOWUP_V2_CRM.md`](FOLLOWUP_V2_CRM.md)). Flagged-reply feedback (`POST /api/v2/feedback`) and the
 offers feed (`POST/GET /api/admin/offers`) are both live too — see §12.9b and
 `backend/app/feedback.py` / `backend/app/admin_offers.py` for their request/response models.
 
@@ -752,6 +753,9 @@ body: `feedback_id`, `flagged` (the original reply: `message_id`, `response_id`,
 `transcript`. Full request/response models: `backend/app/feedback.py` (`FeedbackIn` and friends).
 
 ### 12.9c Shorter, name-personalized follow-ups: `POST /api/v2/followup/v2`
+
+Full contract, exact headers, and sample payloads for the CRM developer:
+[`FOLLOWUP_V2_CRM.md`](FOLLOWUP_V2_CRM.md). Summary below.
 
 A separate, shorter variant of `/api/v2/followup` above - not a replacement. Same auth, same
 request shape, same schedule/opt-out/booked/handoff/sequence rules (reused from the same code,
