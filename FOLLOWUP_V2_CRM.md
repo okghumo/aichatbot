@@ -261,19 +261,48 @@ rule for this integration:
   validates.
 - **Frequency:** once per day, for each in-scope chat that's still open and eligible (not
   opted out, not booked, not handed off — same eligibility rules as always; see
-  `FOLLOWUP_CRM.md` §1).
-- **Time:** **08:30 IST** (India Standard Time, UTC+5:30) — i.e. **03:00 UTC**. Schedule your
-  own cron/trigger in whichever timezone your system runs in and convert accordingly; the
-  backend has no timezone awareness of its own for this endpoint, it only responds to whatever
-  `attempt`/schedule state you send it.
-- **Interaction with the existing attempt schedule:** this daily 8:30 IST trigger is an
-  *additional, CRM-side* cadence on top of (not instead of) the existing per-chat
-  `FOLLOWUP_SCHEDULE_MINUTES` timers (§2 "Timer rules" in `FOLLOWUP_CRM.md`) — decide whether
-  this daily call should advance a chat's own `attempt` counter or run as a separate
-  label-scoped campaign with its own counter; the API itself does not distinguish between the
-  two, it just answers whatever `attempt` number you send for that `session_id`.
-- **Quiet hours / recommended limits** from `FOLLOWUP_CRM.md` §6 still apply — 08:30 IST is
-  inside the suggested 9 pm–9 am quiet-hours exclusion, so no conflict there.
+  `FOLLOWUP_CRM.md` §1), **for a bounded number of days — see "Open decisions" below.** An
+  unbounded daily campaign is not acceptable: every in-scope chat must stop getting this
+  campaign's calls after a fixed number of days even if it never replies.
+- **Time:** at or after **09:00 IST** (India Standard Time, UTC+5:30) — see "Open decisions"
+  below for the exact time. Schedule your own cron/trigger in whichever timezone your system
+  runs in and convert accordingly; the backend has no timezone awareness of its own for this
+  endpoint, it only responds to whatever `attempt`/schedule state you send it.
+- **Interaction with the existing attempt schedule:** this daily trigger is an *additional,
+  CRM-side* cadence on top of (not instead of) the existing per-chat
+  `FOLLOWUP_SCHEDULE_MINUTES` timers (§2 "Timer rules" in `FOLLOWUP_CRM.md`). Recommendation:
+  run it as a **separate, label-scoped campaign with its own `attempt`/`total` counter**,
+  distinct from the existing per-chat sequence's counter — the API does not distinguish the
+  two, it just answers whatever `attempt`/`total` you send for that `session_id`, so reusing
+  the same counter for both would make the existing sequence's "last attempt, gracious close"
+  logic fire too early (or this campaign's logic fire on top of an already-finished sequence).
+- **24-hour window:** a chat tagged "Call back" / "Call not picked" has very likely gone
+  quiet, so its WhatsApp 24-hour window is probably already closed. When `template_required`
+  comes back `true`, this endpoint does **not** produce free text you can send — you must
+  send an approved WhatsApp template instead (same rule as v1). **Which approved template to
+  send in that case is an open decision below**; most calls from this campaign should expect
+  to hit this path, not the free-text path.
+- **Rate limiting impact:** campaign calls share the same `CHAT_KEY_LIMIT_PER_MINUTE` (default
+  120/min) ceiling as live chat traffic (see "Rate limiting" above). Spread the campaign's
+  calls out (e.g. a few requests per second, not all at once at 09:00) rather than bursting,
+  so it doesn't compete with concurrent live customer chats for the shared budget.
+- **No duplicate sends per day:** the backend has no per-customer throttle (see the rules
+  restated at the top of this doc) — the CRM must guarantee a customer never receives both
+  this campaign's call and a regular per-chat follow-up on the same day. Lock by phone number
+  / `session_id` across *both* cadences, not just within each one.
+- **Quiet hours / recommended limits** from `FOLLOWUP_CRM.md` §5 still apply — no follow-ups
+  between 9 pm and 9 am IST. **08:30 IST falls inside that window, so it directly conflicts**
+  with the original 08:30 trigger time; this doc previously said the opposite. The final
+  trigger time must be at or after 09:00 IST to respect quiet hours.
+
+### Open decisions (not yet settled — do not build against this section until confirmed)
+
+- The 3 additional labels beyond "Call back" / "Call not picked".
+- How many days the daily campaign runs for each chat before it stops.
+- The exact trigger time: 09:00 or some other time at/after 09:00 IST.
+- Which approved WhatsApp template to send when `template_required` is `true`.
+- Whether the existing per-chat `FOLLOWUP_SCHEDULE_MINUTES` follow-ups keep running alongside
+  this new daily campaign, or whether this campaign replaces them for in-scope chats.
 
 ## Quick checklist for switching a CRM flow from v1 to v2
 
