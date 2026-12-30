@@ -33,17 +33,24 @@ Three jobs, one buffer, because all three need the same fix for the same reason:
      (knowledge_base.md), but exactly like the dash rule above, that alone wasn't
      reliable enough to trust without a backstop.
 
-     The URL's own character class deliberately excludes uppercase ASCII letters
-     and non-ASCII script, even though some of those ARE technically legal in a
-     URL: every real link in this app's content (bucketlistt.com/maps.google.com
-     paths and query values) is lowercase, so a sudden uppercase letter or a
-     script character glued directly on is, in practice, always the start of the
-     next word, not more of the link - the exact signal that caught "...with-
-     videoPictures" above (capital P). This sidesteps the same ambiguity problem
-     as job 2's boundary check: there is no way to tell "more of the link" from
-     "the next word glued on" when both are lowercase ASCII, so this can only
-     catch the case where the glued-on text is distinguishable by script/case -
-     same limitation class as job 2's ponytail note below, not fixed here either.
+     Only a bucketlistt.com link's own character class excludes uppercase ASCII
+     and non-ASCII script, even though both are technically legal in a URL:
+     bucketlistt.com's own product/page paths are always lowercase-hyphenated
+     (scrape_bucketlistt.py's own URL list), so a sudden uppercase letter or a
+     script character glued directly onto one of THOSE links is, in practice,
+     always the start of the next word, not more of the link - the exact signal
+     that caught "...with-videoPictures" above (capital P). Every other domain
+     (Maps, payment links) is matched with the normal, case-insensitive URL
+     character class instead, because their content can legitimately be mixed
+     case (a Maps query string embeds a capitalized place name, e.g.
+     "?q=Jumpin+Heights+Rishikesh" - excluding uppercase there would have cut
+     the link in half and corrupted it). This sidesteps the same ambiguity
+     problem as job 2's boundary check: there is no way to tell "more of the
+     link" from "the next word glued on" when both are the same case/script, so
+     this can only catch the case where the glued-on text is distinguishable by
+     script/case, and only on the one domain where that distinction is actually
+     safe to make - same limitation class as job 2's ponytail note below, not
+     fixed here either, and intentionally not generalized past bucketlistt.com.
 
 ponytail: the boundary check still can't see an id glued to MORE Latin/digit
 characters on either side with zero separator (e.g. two ids concatenated
@@ -89,14 +96,35 @@ _DASH_MAP = str.maketrans({"—": ",", "–": "-"})
 _NOT_ALNUM = r"[A-Za-z0-9]"
 _RAW_OBJECTID_RE = re.compile(rf"(?<!{_NOT_ALNUM})[a-fA-F0-9]{{24}}(?!{_NOT_ALNUM})")
 
-# Lowercase letters/digits and the punctuation actually used in this app's links
-# (hyphenated slugs, query strings) - deliberately NOT uppercase ASCII or non-ASCII
-# script, so the match stops at the first character that can only be the next
-# word (see docstring §3.1). `(?=\S)` requires a following character to exist and
-# be non-whitespace - already-separated links, and a link at the very end of the
-# buffer (which might still grow on the next chunk), are both left untouched.
-_URL_CHARS = r"[a-z0-9._~:/?#\[\]@!$&'()*+,;=%-]"
-_URL_GLUE_RE = re.compile(rf"(https?://{_URL_CHARS}+)(?=\S)")
+# Standard URL characters, case-insensitive - used for every OTHER domain (Maps
+# links, payment links), where mixed case is normal and legitimate (Maps query
+# strings embed capitalized place names, e.g. "?q=Jumpin+Heights+Rishikesh").
+_URL_CHARS_LOOSE = r"[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]"
+# The same characters, but lowercase-only - used ONLY for bucketlistt.com's own
+# product/page paths, whose slugs are always lowercase-hyphenated (see
+# scrape_bucketlistt.py's own URL list). Restricting case here, and ONLY here,
+# is what lets the match stop at the first character that can only be the next
+# word glued on with no separator (see docstring §3.1) - the exact bug reported
+# - without also breaking legitimately-capitalized content on other domains,
+# which get matched permissively instead and simply aren't fixed by this rule
+# (a glue bug on a Maps/payment link would need a different signal; not seen so
+# far - see the ponytail note below).
+_URL_CHARS_STRICT = r"[a-z0-9._~:/?#\[\]@!$&'()*+,;=%-]"
+# Each alternative's own `(?!{its own char class})` pins the match to the TRUE
+# end of that run before the outer `(?=\S)` is even considered - without it, a
+# partial URL mid-stream (e.g. buffer currently ends "...bucketli", more of the
+# domain still to arrive) would satisfy `(?=\S)` by backtracking the `+`/`*` to
+# leave any single trailing character dangling (that character is non-whitespace
+# too, same class, still clearly more of the SAME word) - inserting a bogus
+# space one character early, repeatedly, as the buffer grows. Only once a run
+# can't be extended by its OWN class does "what comes next" mean anything.
+# `(?=\S)` on the outside then requires that next character to exist and be
+# non-whitespace - already-separated links, and a link at the very end of the
+# buffer (which might still grow on the next chunk), are both correctly left
+# untouched (there's nothing, or nothing non-whitespace, right after).
+_URL_GLUE_RE = re.compile(
+    rf"(?:https?://(?:www\.)?bucketlistt\.com{_URL_CHARS_STRICT}*(?!{_URL_CHARS_STRICT})"
+    rf"|https?://{_URL_CHARS_LOOSE}+(?!{_URL_CHARS_LOOSE}))(?=\S)")
 
 
 # "LEAD-12345" and its lead-in ("your ticket ID is **LEAD-12345**"). Exactly 5 digits, so a number
@@ -129,7 +157,7 @@ class StreamSanitizer:
         self._buf += text.translate(_DASH_MAP)
         self._buf, hits = _RAW_OBJECTID_RE.subn("", self._buf)
         self._buf = _LEAD_REF_RE.sub("", self._buf)
-        self._buf = _URL_GLUE_RE.sub(r"\1 ", self._buf)
+        self._buf = _URL_GLUE_RE.sub(lambda m: m.group() + " ", self._buf)
         if hits:
             # This firing at all means the model mentioned a raw database id -
             # not secret, just noise the KB tells it never to show.
@@ -142,7 +170,7 @@ class StreamSanitizer:
     def flush(self) -> str:
         """Call once when the stream ends to release the held-back tail."""
         rest, hits = _RAW_OBJECTID_RE.subn("", self._buf)
-        rest = _URL_GLUE_RE.sub(r"\1 ", rest)
+        rest = _URL_GLUE_RE.sub(lambda m: m.group() + " ", rest)
         if hits:
             logger.warning("StreamSanitizer stripped %d raw activity id(s) from output", hits)
         self._buf = ""
