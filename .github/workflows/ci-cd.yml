@@ -84,6 +84,11 @@ jobs:
         with:
           context: ./backend
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          # Baked in so /api/health reports what's actually running (see the Dockerfile's
+          # GIT_SHA/GIT_BRANCH ARGs) — without these it always falls back to "unknown".
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            GIT_BRANCH=${{ github.ref_name }}
           tags: |
             ${{ env.BACKEND_IMAGE }}:latest
             ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
