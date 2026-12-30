@@ -251,11 +251,14 @@ codebase has a concept of "labels" — that is entirely your CRM's own tagging s
 field this API reads or validates. Document it here only because it's the agreed trigger
 rule for this integration:
 
-- **Scope:** only chats tagged with your **top 5 labels**. *(Which 5 labels exactly is CRM
-  business configuration we don't have visibility into from this codebase — list them here
-  once agreed, e.g.: `<label 1>`, `<label 2>`, `<label 3>`, `<label 4>`, `<label 5>`. Everything
-  else in this doc works the same regardless of which labels you pick; this section is a
-  placeholder until that list is confirmed.)*
+- **Scope:** only chats tagged with your **top 5 labels**, specifically:
+  - **"Call back"**
+  - **"Call not picked"**
+  - Plus your **top 3** other labels (by whatever ranking your CRM already uses, e.g. volume)
+    — the CRM developer will know which ones these are; not specified further here.
+  Everything else in this doc works the same regardless of exactly which labels end up in
+  that top-3 — this is CRM-side tagging configuration, not something this API reads or
+  validates.
 - **Frequency:** once per day, for each in-scope chat that's still open and eligible (not
   opted out, not booked, not handed off — same eligibility rules as always; see
   `FOLLOWUP_CRM.md` §1).
