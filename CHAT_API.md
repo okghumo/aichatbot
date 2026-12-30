@@ -751,6 +751,32 @@ body: `feedback_id`, `flagged` (the original reply: `message_id`, `response_id`,
 `feedback` (`category`, `expected_reply`, `note`, ...), `bucky` (`session_id`, `request_id`), and
 `transcript`. Full request/response models: `backend/app/feedback.py` (`FeedbackIn` and friends).
 
+### 12.9c Shorter, name-personalized follow-ups: `POST /api/v2/followup/v2`
+
+A separate, shorter variant of `/api/v2/followup` above - not a replacement. Same auth, same
+request shape, same schedule/opt-out/booked/handoff/sequence rules (reused from the same code,
+not reimplemented), same response shape. The difference is only the message itself:
+
+- At most **two short sentences**, never more.
+- Opens with the customer's first name if one is known - from the optional `customer_name`
+  field (e.g. the WhatsApp contact's saved name in your CRM) or from the customer's own
+  introduction earlier in the chat. Never guessed; a name belonging to someone else mentioned
+  in the chat (a friend, a family member) is never used.
+- If no name is known anywhere, introduces itself once as the WhatsApp persona
+  (`{name}` from `data/whatsapp_persona.md`, e.g. "Prachi") from bucketlistt - normally the bot
+  never introduces itself unprompted, but a follow-up may be the first message in a while.
+- Asks whether they've decided, naming the specific activity/detail already discussed when the
+  chat makes it clear (e.g. "the river rafting for 2"), else asks generally.
+
+Request: same fields as `/api/v2/followup`, plus:
+
+| Field | Meaning |
+|---|---|
+| `customer_name` | Optional, max 60 chars. First name only is used; a garbage, placeholder (`"Unknown"`, `"N/A"`, ...) or clearly non-name value is silently ignored, not rejected. |
+
+Response: identical shape to `/api/v2/followup`, with one additional `error` value:
+`too_long` - the draft (and its one rewrite) both ran over two sentences; send nothing, retry later.
+
 ### 12.10 Troubleshooting notes
 
 - **Attachments on v2:** `attachment_ids` on the **last** message are read by v2 exactly as in

@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from app.config import settings
 from app.crm_chat import router as crm_router
 from app.followup import router as followup_router
+from app.followup_v2 import router as followup_v2_router
 from app.feedback import router as feedback_router
 from app.admin_prompts import router as admin_router
 from app.admin_offers import router as admin_offers_router
@@ -88,6 +89,7 @@ app = FastAPI(
 
 app.include_router(crm_router)
 app.include_router(followup_router)
+app.include_router(followup_v2_router)
 app.include_router(feedback_router)
 app.include_router(admin_router)
 app.include_router(admin_offers_router)
