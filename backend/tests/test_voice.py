@@ -140,6 +140,71 @@ def test_apply_voice_transcripts_degrades_gracefully_when_unreadable(monkeypatch
     assert "could not be transcribed" in out[0].content
 
 
+def test_apply_voice_transcripts_stashes_last_message_transcript_for_handoff_backstop(monkeypatch):
+    async def fake_transcribe(attachment):
+        return "I want to talk to a human please"
+
+    monkeypatch.setattr(voice, "transcribe", fake_transcribe)
+
+    messages = [
+        ChatMessage(role="user", content="hi"),
+        ChatMessage(role="user", content="[Voice message]", attachments=[_attachment()]),
+    ]
+    handoff_state: dict = {}
+    asyncio.run(_apply_voice_transcripts(messages, handoff_state=handoff_state))
+    assert handoff_state["voice_transcript"] == "I want to talk to a human please"
+
+
+def test_apply_voice_transcripts_sets_no_transcript_in_handoff_state_when_unreadable(monkeypatch):
+    async def fake_transcribe(_attachment):
+        return None
+
+    monkeypatch.setattr(voice, "transcribe", fake_transcribe)
+
+    messages = [ChatMessage(role="user", content="[Voice message]", attachments=[_attachment()])]
+    handoff_state: dict = {}
+    asyncio.run(_apply_voice_transcripts(messages, handoff_state=handoff_state))
+    assert "voice_transcript" not in handoff_state   # nothing to backstop-scan; model-driven cannot_answer still applies
+
+
+def test_apply_voice_transcripts_ignores_handoff_state_when_not_the_last_message(monkeypatch):
+    async def fake_transcribe(_attachment):
+        return "I want to talk to a human please"
+
+    monkeypatch.setattr(voice, "transcribe", fake_transcribe)
+
+    # Only the LAST message's transcript feeds the backstop — an older voice note earlier in
+    # the history must not reopen a handoff the customer already moved past.
+    messages = [
+        ChatMessage(role="user", content="[Voice message]", attachments=[_attachment()]),
+        ChatMessage(role="assistant", content="Sure, how can I help?"),
+        ChatMessage(role="user", content="bungee price?"),
+    ]
+    handoff_state: dict = {}
+    asyncio.run(_apply_voice_transcripts(messages, handoff_state=handoff_state))
+    assert "voice_transcript" not in handoff_state
+
+
+def test_apply_voice_transcripts_finds_the_last_user_message_even_with_a_trailing_assistant_turn(monkeypatch):
+    """Regression: the CRM can replay history with a human-staff reply as the LAST array
+    element (handoff.py's own HANDOFF_PROMPT notes assistant turns can be staff-written). The
+    backstop must still see the customer's own most recent voice note, matching how
+    app.crm_chat._last_user_text() already walks backward past a trailing assistant message on
+    the text side — matching by "last USER message", not "last array element"."""
+    async def fake_transcribe(_attachment):
+        return "I want to talk to a human please"
+
+    monkeypatch.setattr(voice, "transcribe", fake_transcribe)
+
+    messages = [
+        ChatMessage(role="user", content="[Voice message]", attachments=[_attachment()]),
+        ChatMessage(role="assistant", content="A teammate will follow up shortly."),
+    ]
+    handoff_state: dict = {}
+    asyncio.run(_apply_voice_transcripts(messages, handoff_state=handoff_state))
+    assert handoff_state["voice_transcript"] == "I want to talk to a human please"
+
+
 def test_chat_message_accepts_attachments_field():
     # Regression: POST /api/v2/chat must not 422 on the new optional field.
     msg = ChatMessage(role="user", content="[Voice message]", attachments=[_attachment()])

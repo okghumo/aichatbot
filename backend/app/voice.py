@@ -40,8 +40,8 @@ async def transcribe(attachment: ChatAttachment) -> str | None:
             resp.raise_for_status()
             audio = resp.content
             mime_type = attachment.mime_type or resp.headers.get("content-type") or "audio/ogg"
-    except Exception:  # pylint: disable=broad-except
-        logger.warning("Voice note download failed for attachment id=%s", attachment.id)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Voice note download failed for attachment id=%s: %s", attachment.id, exc)
         return None
 
     if not audio or len(audio) > MAX_AUDIO_BYTES:
@@ -56,9 +56,14 @@ async def transcribe(attachment: ChatAttachment) -> str | None:
             timeout=TRANSCRIBE_TIMEOUT_SECONDS,
         )
         text = (result.text or "").strip()
-    except Exception:  # pylint: disable=broad-except
-        logger.warning("Voice note transcription failed for attachment id=%s", attachment.id)
+    except Exception as exc:  # pylint: disable=broad-except
+        # Logged at warning, not just "failed": every miss here degrades the model's own
+        # turn to "[Voice message — could not be transcribed]" (see llm.py), which the
+        # handoff tool's own prompt ("call it when you cannot answer") can read as a reason
+        # to hand off — so a transcription outage looks like "every voice note hands off".
+        logger.warning("Voice note transcription failed for attachment id=%s: %r", attachment.id, exc)
         return None
 
+    logger.info("Voice note transcribed for attachment id=%s (%d chars)", attachment.id, len(text))
     await cache.set(_cache_key(attachment.id), text, ttl=TRANSCRIPT_TTL_SECONDS)
     return text or None

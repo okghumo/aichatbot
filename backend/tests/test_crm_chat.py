@@ -34,12 +34,14 @@ def _setup(monkeypatch):
     _hits.clear()
 
 
-def _fake_stream(monkeypatch, frames, reason=None, calls=None):
+def _fake_stream(monkeypatch, frames, reason=None, calls=None, voice_transcript=None):
     async def _s(_msgs, _sid, channel=None, handoff_state=None):
         if calls is not None:
             calls.append(channel)
         if reason:
             handoff_state["reason"] = reason
+        if voice_transcript:
+            handoff_state["voice_transcript"] = voice_transcript
         for f in frames:
             yield f
 
@@ -87,6 +89,21 @@ def test_handoff_backstop_and_fallback_reply(monkeypatch):
 def test_no_false_handoff_for_ordinary_question(monkeypatch):
     _fake_stream(monkeypatch, OK_FRAMES)
     j = client.post("/api/v2/chat", json=_body("bungee price in rishikesh?"), headers=AUTH).json()
+    assert j["handoff"] is False
+
+
+def test_handoff_backstop_catches_a_voice_note_the_model_missed(monkeypatch):
+    """Same words, spoken instead of typed, must trip the same backstop — see HANDOFF_VOICE.md.
+    The customer's typed content is just the placeholder; only the transcript says the trigger phrase."""
+    _fake_stream(monkeypatch, [_frame(delta="", done=True)], voice_transcript="I want to talk to a human please")
+    j = client.post("/api/v2/chat", json=_body("[Voice message]"), headers=AUTH).json()
+    assert j["handoff"] and j["handoff_reason"] == "customer_requested_human"
+    assert "team" in j["reply"]
+
+
+def test_no_false_handoff_from_an_ordinary_voice_note(monkeypatch):
+    _fake_stream(monkeypatch, OK_FRAMES, voice_transcript="bungee price in rishikesh?")
+    j = client.post("/api/v2/chat", json=_body("[Voice message]"), headers=AUTH).json()
     assert j["handoff"] is False
 
 

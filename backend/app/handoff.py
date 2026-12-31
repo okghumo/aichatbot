@@ -120,12 +120,19 @@ _BACKSTOP = [
     ("payment_issue", re.compile(
         r"refund|charged twice|payment (failed|issue|problem)|"
         r"(?:money|amount) (?:(?:got|has been|is|was|been) )?(?:deducted|debited)|"
-        r"paise? (kat|cut|deduct)|payment nahi", re.I)),
+        r"paise? (kat|cut|deduct)|payment nahi|"
+        # Devanagari: Whisper transcribes real Hindi speech in this script, not romanized
+        # Hinglish — see HANDOFF_VOICE.md §4.4. Best-effort, same spirit as the Latin patterns
+        # above: covers the common phrasing, not every valid spelling/matra variant.
+        r"रिफंड|दोबारा\s*चार्ज|पेमेंट\s*(?:फेल|समस्या|इशू)|भुगतान\s*(?:फेल|समस्या)|"
+        # कट/कत both show up for "cut" depending on the speaker/transcription — not one typo.
+        r"(?:पैसे?|रकम|राशि)\s*(?:कट|कत|कटे|कते|कटा|कता|काट)", re.I)),
     # Narrow on purpose: a bare "terrible" / "worst" shows up in casual lines ("worst case if it rains?").
     ("complaint", re.compile(
         r"complain|shikayat|scam|fraud|dhokha|cheat(?:ed|ing)|disgust|unacceptable|"
         r"(?:worst|terrible|horrible|pathetic|bekar|bakwas) (?:service|experience|company|support|behaviou?r)|"
-        r"bahut bura", re.I)),
+        r"bahut bura|"
+        r"शिकायत|धोखा|स्कैम|ठगी|घटिया|बेकार\s*(?:सेवा|सर्विस|अनुभव)|बहुत\s*बुरा", re.I)),
     # A request to pay less. Not bare "discounted": a question about the listed price is no handoff.
     ("discount_request", re.compile(
         r"\b(?:extra|more|special|additional|further|better|any|koi|kuch|student|group|bulk|gujarati?|"
@@ -135,18 +142,26 @@ _BACKSTOP = [
         r"\b(?:price|rate|rates|daam|bhav|kimat)\s+(?:thoda\s+|kuch\s+|bit\s+)?(?:kam|less|lower|reduce)\b|"
         r"\b(?:kam|reduce|lower|decrease)\s+(?:kar|karo|kardo|kar\s*do|karna|kijiye|the\s+(?:price|rate)|"
         r"(?:price|rate))\b|\b(?:last|final|best|lowest)\s+(?:price|rate)\b|"
-        r"\bbargain|\bnegotiat|\bhaggl|\bcoupons?\b|\bpromo\s*codes?\b", re.I)),
+        r"\bbargain|\bnegotiat|\bhaggl|\bcoupons?\b|\bpromo\s*codes?\b|"
+        r"(?:कोई|और|ज़्यादा|ज्यादा|खास|एक्स्ट्रा)\s*(?:डिस्काउंट|डिसकाउंट|छूट|ऑफर)|"
+        r"(?:डिस्काउंट|डिसकाउंट|छूट)\s*(?:मिल|मिलेगा|मिल\s*सकता|चाहिए|है|दे\s*दो|दीजिए)|"
+        r"(?:दाम|कीमत|भाव|रेट)\s*(?:थोड़ा|कुछ|और)?\s*(?:कम|कम\s*करो|कम\s*कर\s*दो)", re.I)),
     # Asking to be SENT or SHOWN media ("share me the photos", "video bhej do"). Not "is the video included?".
     ("other", re.compile(
         r"\b(?:share|send|show|bhej\w*|dikha\w*|dekh\w*|see)\b.{0,25}\b(?:photos?|pics?|pictures?|images?|videos?|clips?|reels?)\b|"
         r"\b(?:photos?|pics?|pictures?|images?|videos?|clips?|reels?)\b.{0,25}\b(?:bhej\w*|dikha\w*|dekh\w*|send|share|show)\b|"
-        r"^\W*(?:any |more )?(?:photos?|pics?|pictures?|images?|videos?)\W*$", re.I)),
+        r"^\W*(?:any |more )?(?:photos?|pics?|pictures?|images?|videos?)\W*$|"
+        r"(?:भेज|दिखा|शेयर)\w*.{0,10}(?:फोटो|तस्वीर|फोटोज़|वीडियो|क्लिप)|"
+        r"(?:फोटो|तस्वीर|फोटोज़|वीडियो|क्लिप).{0,10}(?:भेज|दिखा|शेयर)\w*", re.I)),
     # A group of 5 or more, or a custom package: the knowledge base sends these to the team (the web
     # bot used the lead tool for it). Needs the number next to a people word, so a bare "8" or "15 jan" never matches.
     ("group_booking", re.compile(
         r"\bgroup (?:of|size)\s*(?:[5-9]|[1-9]\d{1,2})\b|"
         r"\b(?:[5-9]|[1-9]\d{1,2})\s*(?:people|persons?|pax|members|log|loko|friends|adults|guests|travell?ers)\b|"
-        r"\bcustom (?:package|itinerary|plan|trip)|\b(?:corporate|college|school|office) (?:trip|outing|group)\b",
+        r"\bcustom (?:package|itinerary|plan|trip)|\b(?:corporate|college|school|office) (?:trip|outing|group)\b|"
+        r"ग्रुप\s*(?:में|का)?\s*(?:[5-9]|[1-9]\d{1,2})|"
+        r"(?:[5-9]|[1-9]\d{1,2})\s*(?:लोग|लोगों|सदस्य|दोस्त|मेहमान)|"
+        r"कस्टम\s*(?:पैकेज|प्लान)|(?:कॉर्पोरेट|कॉलेज|स्कूल|ऑफिस)\s*(?:ट्रिप|आउटिंग|ग्रुप)",
         re.I)),
     ("customer_requested_human", re.compile(
         r"\b(human|real person|live agent|representative|customer (care|support|service))\b|"
@@ -156,7 +171,11 @@ _BACKSTOP = [
         r"\bbaat\s+(karni|karna|karwa|kara)\w*\s+(hai\s+)?(team|insaan|kisi|manager|agent)|"
         # a callback request is also a handoff: the bot cannot call
         r"\bcall\s*(me|back)\b|\bcallback\b|\bgive me a call\b|\bmujhe call\b|"
-        r"\bcall\s*(kar|karo|karna|karein|dena|kijiye|kariye)\b|\bphone\s*(kar|karo|karna)\b",
+        r"\bcall\s*(kar|karo|karna|karein|dena|kijiye|kariye)\b|\bphone\s*(kar|karo|karna)\b|"
+        # Devanagari equivalents — confirmed against real Whisper output, see HANDOFF_VOICE.md §4.4
+        r"(?:टीम|इंसान|इन्सान|मैनेजर|एजेंट|किसी)\s*से\s*बात|"
+        r"बात\s*(?:करनी|करना)\w*\s*(?:है\s*)?(?:टीम|इंसान|इन्सान|मैनेजर|एजेंट)|"
+        r"(?:मुझे\s*)?कॉल\s*(?:करो|करें|कीजिए|कर\s*दो|बैक)|फोन\s*(?:करो|करें)",
         re.I,
     )),
 ]

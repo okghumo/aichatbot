@@ -355,25 +355,47 @@ def _load_base_prompt() -> str:
     return text
 
 
-async def _apply_voice_transcripts(chat_messages: list[ChatMessage]) -> list[ChatMessage]:
+async def _apply_voice_transcripts(
+    chat_messages: list[ChatMessage], session_id: str | None = None, handoff_state: dict | None = None,
+) -> list[ChatMessage]:
     """Fold each message's audio attachments (CRM voice notes) into its `content` as
     plain text, for every message in the history — not just the last one. Unlike image/pdf
     `attachment_ids` (only resolved on the last message; see _resolve_message_content), a
     transcript is cheap plain text, and earlier turns need it too so later turns still make
-    sense (VOICE_NOTES.md §5: "text, then a voice note, then text: each turn makes sense").
+    sense (VOICE_NOTES_CRM.md §4.4: "text, then a voice note, then text: each turn makes sense").
+
+    When handoff_state is not None (the CRM channel), the last USER message's own transcript is
+    also stashed in handoff_state["voice_transcript"] — see HANDOFF_VOICE.md. The deterministic
+    handoff backstop (app.handoff.detect_handoff) only ever scans plain text; this is how it gets
+    to see what the customer actually said in a voice note too, not just what they typed,
+    matching text-chat handoff coverage instead of silently missing every spoken trigger phrase.
+    Matched on the last USER message, not the last array element: the CRM can replay history
+    with a trailing assistant turn (handoff.py notes staff replies can ride in `messages` too),
+    and app.crm_chat._last_user_text() already skips past those the same way on the text side.
     """
     out = []
-    for msg in chat_messages:
+    last_user_index = max((i for i, m in enumerate(chat_messages) if m.role == "user"), default=-1)
+    for i, msg in enumerate(chat_messages):
         audio_attachments = [a for a in msg.attachments if a.type == "audio"]
         if not audio_attachments:
             out.append(msg)
             continue
         transcripts = [t for a in audio_attachments if (t := await voice.transcribe(a))]
-        note = (
-            "[Voice message transcript: " + " ".join(transcripts) + "]"
-            if transcripts
-            else "[Voice message — could not be transcribed]"
-        )
+        if transcripts:
+            note = "[Voice message transcript: " + " ".join(transcripts) + "]"
+            if handoff_state is not None and i == last_user_index:
+                handoff_state["voice_transcript"] = " ".join(transcripts)
+        else:
+            # The model's handoff tool is told to fire when "you cannot answer" — this exact
+            # string is what makes that happen for a voice note, so log it loudly enough to
+            # correlate with a handoff a moment later in the same session.
+            logger.warning(
+                "Voice note(s) could not be transcribed for session=%s (ids=%s) — "
+                "model will see '[Voice message — could not be transcribed]' and may hand off",
+                mask_session_id(session_id) or "unknown",
+                [a.id for a in audio_attachments],
+            )
+            note = "[Voice message — could not be transcribed]"
         out.append(msg.model_copy(update={"content": f"{msg.content}\n{note}"}))
     return out
 
@@ -411,6 +433,7 @@ async def build_messages(
     nudge_contact: bool = False,
     channel: str | None = None,
     handoff_enabled: bool = False,
+    handoff_state: dict | None = None,
 ) -> list[dict]:
     """Prepend the server-controlled system prompt to the client conversation.
 
@@ -421,9 +444,12 @@ async def build_messages(
     Clients can never set/override the system prompt themselves (enforced by
     the ChatMessage role type), so this is the only place a system message
     enters the conversation.
+
+    handoff_state, if given, is forwarded to _apply_voice_transcripts so the deterministic
+    handoff backstop can see a voice note's own words, not just typed text (see HANDOFF_VOICE.md).
     """
     if any(a.type == "audio" for m in chat_messages for a in m.attachments):
-        chat_messages = await _apply_voice_transcripts(chat_messages)
+        chat_messages = await _apply_voice_transcripts(chat_messages, session_id, handoff_state)
 
     base_prompt = _load_base_prompt()
 
@@ -873,6 +899,10 @@ async def _run_tool_loop(
                     reason = None
                 if handoff_state is not None:
                     handoff_state["reason"] = reason if reason in HANDOFF_REASONS else "other"
+                    logger.info(
+                        "Handoff tool called — session=%s reason=%s",
+                        mask_session_id(session_id), handoff_state["reason"],
+                    )
                 return {"status": "ok", "message": "Handoff recorded. Politely ask the customer to please call the booking desk on +91 85118 38237 for more details."}
             return await _execute_tool(call, session_id, mcp_session=mcp_session)
 
@@ -983,7 +1013,8 @@ async def stream_chat_response(
         t0 = time.perf_counter()
         nudge_contact = bool(session_id) and channel != "whatsapp" and await should_nudge_for_contact(session_id)
         messages = await build_messages(
-            chat_messages, session_id, nudge_contact, channel, handoff_enabled=handoff_state is not None
+            chat_messages, session_id, nudge_contact, channel, handoff_enabled=handoff_state is not None,
+            handoff_state=handoff_state,
         )
         logger.info("build_messages took %.3fs (%d messages total)", time.perf_counter() - t0, len(messages))
 

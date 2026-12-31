@@ -56,6 +56,42 @@ def test_handoff_does_not_fire_on_casual_or_identity_questions(text):
     assert detect_handoff(text) is None
 
 
+# --- 1b. Devanagari-script backstop (real Hindi speech, as Whisper actually transcribes it,
+# not romanized Hinglish — see HANDOFF_VOICE.md §4.4). The first phrase in each group is the
+# exact text a real Whisper call returned for a genuine Hindi recording of that sentence.
+
+@pytest.mark.parametrize("text", [
+    "मुझे इन्सान से बात करनी है",          # real Whisper output for "I need to talk to a person"
+    "टीम से बात करनी है",
+    "मैनेजर से बात करवा दो",
+    "मुझे कॉल करो",
+    "फोन करें",
+])
+def test_handoff_catches_devanagari_human_and_call_requests(text):
+    assert detect_handoff(text) == "customer_requested_human"
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("मेरे पैसे कत गय रिखन चाहिए", "payment_issue"),       # real Whisper output for "my money got deducted, refund please"
+    ("रिफंड चाहिए", "payment_issue"),
+    ("पेमेंट फेल हो गया", "payment_issue"),
+    ("यह एक स्कैम है", "complaint"),
+    ("मेरी शिकायत है", "complaint"),
+    ("क्या कोई डिसकाउंट मिल सकता है?", "discount_request"),  # real Whisper output for "can I get any discount?"
+    ("कोई छूट मिलेगी", "discount_request"),
+    ("दाम थोड़ा कम करो", "discount_request"),
+])
+def test_handoff_catches_devanagari_other_reasons(text, reason):
+    assert detect_handoff(text) == reason
+
+
+@pytest.mark.parametrize("text", [
+    "नमस्ते", "बंजी जंप की कीमत क्या है?", "कल रिवर राफ्टिंग कितने बजे शुरू होती है?",
+])
+def test_handoff_does_not_fire_on_casual_devanagari_questions(text):
+    assert detect_handoff(text) is None
+
+
 # --- 2. website contact nudge never appears on WhatsApp --------------------------------------
 
 def test_whatsapp_skips_contact_nudge_but_web_keeps_it(monkeypatch):
@@ -64,7 +100,7 @@ def test_whatsapp_skips_contact_nudge_but_web_keeps_it(monkeypatch):
 
     seen = []
 
-    async def spy_build(chat_messages, session_id=None, nudge_contact=False, channel=None, handoff_enabled=False):
+    async def spy_build(chat_messages, session_id=None, nudge_contact=False, channel=None, handoff_enabled=False, handoff_state=None):
         seen.append((channel, nudge_contact))
         return [{"role": "system", "content": "x"}]
 
