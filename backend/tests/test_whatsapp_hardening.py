@@ -64,7 +64,7 @@ def test_whatsapp_skips_contact_nudge_but_web_keeps_it(monkeypatch):
 
     seen = []
 
-    async def spy_build(chat_messages, session_id=None, nudge_contact=False, channel=None, handoff_enabled=False):
+    async def spy_build(chat_messages, session_id=None, nudge_contact=False, channel=None, handoff_enabled=False, handoff_state=None):
         seen.append((channel, nudge_contact))
         return [{"role": "system", "content": "x"}]
 
