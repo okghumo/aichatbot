@@ -117,18 +117,32 @@ note or a type one. This is not a gap; it's the one reason code that was always 
    a bad first transcription is reused on retry — this is pre-existing caching behavior, not
    introduced by the handoff fix, but it means a backstop decision can be "frozen" to whatever
    Whisper produced the first time for that `id`.
-4. **Language/script mismatch is a real, confirmed-open risk — not yet fixed.** The backstop
-   regex (`_BACKSTOP` in `handoff.py`) includes Hindi/Hinglish phrasing, but written in **Latin
-   script** (e.g. `baat karni hai`, `paise kat`). `voice.py`'s `litellm.atranscription()` call
-   passes only `model`, `file`, and `timeout` — no `language` or `prompt` argument — and nothing
-   anywhere else in the codebase biases Whisper's output script. Whisper can return Devanagari
-   for Hindi speech (e.g. "बात करनी है"), which none of the current Latin-script patterns match.
-   **Confirmed by code review to have no mitigation in place; not yet verified against a real
-   Hinglish voice note**, so the actual failure rate is still unknown — it could be common or
-   rare depending on Whisper's real-world behavior for this audience's speech patterns. The
-   model-driven path should still catch it either way, since the model reads Devanagari fine —
-   this is a backstop-only gap. **Recommended next step, not yet done:** send a few real Hindi
-   voice notes through `/api/v2/chat` and inspect the transcript Whisper actually returns.
+4. **Language/script mismatch — confirmed real with actual Whisper calls, and now fixed.**
+   The backstop regex (`_BACKSTOP` in `handoff.py`) had Hindi/Hinglish phrasing written only in
+   **Latin script** (e.g. `baat karni hai`, `paise kat`). We generated real Hindi speech audio
+   (macOS `say -v Lekha`, a genuine Hindi voice, not typed romanization) for three sentences and
+   ran them through the actual `litellm.atranscription()` call voice.py uses — same model, same
+   code path as production:
+
+   | Spoken (meaning) | Real Whisper transcript | Backstop before this fix | Backstop after |
+   |---|---|---|---|
+   | "I need to talk to a person" | `मुझे इन्सान से बात करनी है` | ❌ missed | ✅ `customer_requested_human` |
+   | "My money got deducted, refund please" | `मेरे पैसे कत गय रिखन चाहिए` | ❌ missed | ✅ `payment_issue` |
+   | "Can I get any discount?" | `क्या कोई डिसकाउंट मिल सकता है?` | ❌ missed | ✅ `discount_request` |
+
+   This confirms Whisper really does write Hindi speech in Devanagari — including transliterating
+   English loanwords like "discount" into Devanagari too (`डिसकाउंट`), not keeping them in Latin
+   script as typed Hinglish would. **Fixed** by adding Devanagari-script patterns alongside the
+   existing Latin-script ones for every `_BACKSTOP` category (payment, complaint, discount,
+   media requests, group booking, human request) — same best-effort spirit as the existing
+   Hinglish patterns, covering common phrasing, not every valid spelling/matra variant. Verified
+   against the exact three real transcripts above, plus new parametrized tests in
+   `test_whatsapp_hardening.py` using those same real transcripts as fixtures.
+
+   **Still a known limitation, not eliminated:** Devanagari has multiple valid spellings for the
+   same sound (e.g. "कट" vs "कत" for "cut," both covered, but not every possible variant of every
+   word). This is the same kind of best-effort coverage the pre-existing Hinglish patterns always
+   had — not exhaustive, reduced to "most common real phrasing," same as before.
 5. **A voice note that fails to transcribe can never trip the deterministic backstop**, by
    definition (§2) — only the model-driven `cannot_answer` path applies there. If the model
    fails to call the tool on a genuinely bad note (e.g. a model hiccup, not a transcription
@@ -149,6 +163,10 @@ note or a type one. This is not a gap; it's the one reason code that was always 
 - `backend/tests/test_crm_chat.py`:
   - `test_handoff_backstop_catches_a_voice_note_the_model_missed`
   - `test_no_false_handoff_from_an_ordinary_voice_note`
+- `backend/tests/test_whatsapp_hardening.py` (Devanagari backstop, §4.4):
+  - `test_handoff_catches_devanagari_human_and_call_requests`
+  - `test_handoff_catches_devanagari_other_reasons`
+  - `test_handoff_does_not_fire_on_casual_devanagari_questions`
 
 Verified separately (functional parity pass, every `_BACKSTOP`-covered reason code tested both
 typed and spoken, all six matched 1:1; `cannot_answer`/`booking_change` confirmed model-only in
