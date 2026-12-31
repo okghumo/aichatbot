@@ -364,14 +364,17 @@ async def _apply_voice_transcripts(
     transcript is cheap plain text, and earlier turns need it too so later turns still make
     sense (VOICE_NOTES_CRM.md §4.4: "text, then a voice note, then text: each turn makes sense").
 
-    When handoff_state is not None (the CRM channel), the LAST message's own transcript is also
-    stashed in handoff_state["voice_transcript"] — see HANDOFF_VOICE.md. The deterministic
+    When handoff_state is not None (the CRM channel), the last USER message's own transcript is
+    also stashed in handoff_state["voice_transcript"] — see HANDOFF_VOICE.md. The deterministic
     handoff backstop (app.handoff.detect_handoff) only ever scans plain text; this is how it gets
     to see what the customer actually said in a voice note too, not just what they typed,
     matching text-chat handoff coverage instead of silently missing every spoken trigger phrase.
+    Matched on the last USER message, not the last array element: the CRM can replay history
+    with a trailing assistant turn (handoff.py notes staff replies can ride in `messages` too),
+    and app.crm_chat._last_user_text() already skips past those the same way on the text side.
     """
     out = []
-    last_index = len(chat_messages) - 1
+    last_user_index = max((i for i, m in enumerate(chat_messages) if m.role == "user"), default=-1)
     for i, msg in enumerate(chat_messages):
         audio_attachments = [a for a in msg.attachments if a.type == "audio"]
         if not audio_attachments:
@@ -380,7 +383,7 @@ async def _apply_voice_transcripts(
         transcripts = [t for a in audio_attachments if (t := await voice.transcribe(a))]
         if transcripts:
             note = "[Voice message transcript: " + " ".join(transcripts) + "]"
-            if handoff_state is not None and i == last_index and msg.role == "user":
+            if handoff_state is not None and i == last_user_index:
                 handoff_state["voice_transcript"] = " ".join(transcripts)
         else:
             # The model's handoff tool is told to fire when "you cannot answer" — this exact

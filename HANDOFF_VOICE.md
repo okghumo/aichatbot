@@ -96,11 +96,20 @@ note or a type one. This is not a gap; it's the one reason code that was always 
 
 ## 4. Known edge cases / limitations
 
-1. **Only the *last* message's voice transcript feeds the backstop**, matching exactly how
-   `_last_user_text()` already only looks at the last message for text. An earlier voice note in
-   the history that said something handoff-worthy, now superseded by a later message, does not
-   re-trigger a handoff — same as an earlier *typed* message wouldn't either. Covered by
+1. **Only the last *user* message's voice transcript feeds the backstop**, matching exactly how
+   `_last_user_text()` already walks backward to the last user message for text (not the last
+   array element). An earlier voice note in the history that said something handoff-worthy, now
+   superseded by a later user message, does not re-trigger a handoff — same as an earlier
+   *typed* message wouldn't either. Covered by
    `test_apply_voice_transcripts_ignores_handoff_state_when_not_the_last_message`.
+   **Found and fixed during review**: the first version of this matched on "last array
+   element" instead of "last user message," so a request whose trailing element was an
+   assistant turn (handoff.py documents that assistant messages can be human-staff-written,
+   i.e. the CRM can replay history with staff replies in it) silently lost the customer's own
+   most recent voice note — a real, different bug from the superseded-note case above, not
+   just the same limitation restated. Fixed by finding the last user-role index explicitly,
+   same as `_last_user_text()` already does. Covered by
+   `test_apply_voice_transcripts_finds_the_last_user_message_even_with_a_trailing_assistant_turn`.
 2. **Multiple audio attachments on one message** are joined with a space into one transcript
    block before either path sees them (per `VOICE_NOTES_CRM.md §4.2`) — the backstop scans the
    joined text, same as it would scan one long typed message.
@@ -108,14 +117,18 @@ note or a type one. This is not a gap; it's the one reason code that was always 
    a bad first transcription is reused on retry — this is pre-existing caching behavior, not
    introduced by the handoff fix, but it means a backstop decision can be "frozen" to whatever
    Whisper produced the first time for that `id`.
-4. **Language/script mismatch is a real open question, not yet verified.** The backstop regex
-   (`_BACKSTOP` in `handoff.py`) includes Hindi/Hinglish phrasing, but written in **Latin
-   script** (e.g. `baat karni hai`, `paise kat`). Whisper's transcription output script for
-   Hindi speech is not guaranteed to match what the regex expects (it may return Devanagari,
-   e.g. "बात करनी है", which none of the current patterns match). **This needs to be verified
-   against real Hinglish voice notes** — if Whisper returns Devanagari for Hindi speech, the
-   backstop will under-match, while the model-driven path should still catch it since the model
-   itself reads Devanagari fine. Flagged for the test pass in §5, not fixed blind here.
+4. **Language/script mismatch is a real, confirmed-open risk — not yet fixed.** The backstop
+   regex (`_BACKSTOP` in `handoff.py`) includes Hindi/Hinglish phrasing, but written in **Latin
+   script** (e.g. `baat karni hai`, `paise kat`). `voice.py`'s `litellm.atranscription()` call
+   passes only `model`, `file`, and `timeout` — no `language` or `prompt` argument — and nothing
+   anywhere else in the codebase biases Whisper's output script. Whisper can return Devanagari
+   for Hindi speech (e.g. "बात करनी है"), which none of the current Latin-script patterns match.
+   **Confirmed by code review to have no mitigation in place; not yet verified against a real
+   Hinglish voice note**, so the actual failure rate is still unknown — it could be common or
+   rare depending on Whisper's real-world behavior for this audience's speech patterns. The
+   model-driven path should still catch it either way, since the model reads Devanagari fine —
+   this is a backstop-only gap. **Recommended next step, not yet done:** send a few real Hindi
+   voice notes through `/api/v2/chat` and inspect the transcript Whisper actually returns.
 5. **A voice note that fails to transcribe can never trip the deterministic backstop**, by
    definition (§2) — only the model-driven `cannot_answer` path applies there. If the model
    fails to call the tool on a genuinely bad note (e.g. a model hiccup, not a transcription
@@ -132,9 +145,17 @@ note or a type one. This is not a gap; it's the one reason code that was always 
   - `test_apply_voice_transcripts_stashes_last_message_transcript_for_handoff_backstop`
   - `test_apply_voice_transcripts_sets_no_transcript_in_handoff_state_when_unreadable`
   - `test_apply_voice_transcripts_ignores_handoff_state_when_not_the_last_message`
+  - `test_apply_voice_transcripts_finds_the_last_user_message_even_with_a_trailing_assistant_turn`
 - `backend/tests/test_crm_chat.py`:
   - `test_handoff_backstop_catches_a_voice_note_the_model_missed`
   - `test_no_false_handoff_from_an_ordinary_voice_note`
+
+Verified separately (functional parity pass, every `_BACKSTOP`-covered reason code tested both
+typed and spoken, all six matched 1:1; `cannot_answer`/`booking_change` confirmed model-only in
+both channels by design) and independently audited (concurrency, idempotency-replay, streaming
+vs JSON timing, multiple-attachment joining, degenerate/empty input — no further issues found
+beyond the trailing-assistant-turn bug already fixed above and the §4.4 script question already
+open).
 
 Still open for a dedicated test pass (not yet covered by unit tests, called out in §4.4):
 real Hinglish voice-note transcripts against the backstop regex, to settle the script-mismatch
