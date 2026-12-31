@@ -173,8 +173,4 @@ typed and spoken, all six matched 1:1; `cannot_answer`/`booking_change` confirme
 both channels by design) and independently audited (concurrency, idempotency-replay, streaming
 vs JSON timing, multiple-attachment joining, degenerate/empty input — no further issues found
 beyond the trailing-assistant-turn bug already fixed above and the §4.4 script question already
-open).
-
-Still open for a dedicated test pass (not yet covered by unit tests, called out in §4.4):
-real Hinglish voice-note transcripts against the backstop regex, to settle the script-mismatch
-question empirically rather than by reading the regex.
+resolved and fixed, per §4 item 4's test table).
