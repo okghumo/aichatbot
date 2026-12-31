@@ -153,7 +153,12 @@ def _make_result(request: ChatRequest, session_id: str, parts: list[str], error:
     if (request.channel or "whatsapp") == "whatsapp" and not fixed:
         reply = _to_whatsapp_strike(reply)
         reply = limit_emojis(reply, [m.content for m in request.messages if m.role == "assistant"])
-    last_user = _last_user_text(request)
+    # The backstop must see what the customer actually said, typed or spoken: _last_user_text
+    # reads the raw (pre-transcript) content, so on its own it's blind to a voice note's words.
+    # handoff_state["voice_transcript"] (see llm._apply_voice_transcripts) carries the last
+    # message's own transcript when there was one, so detect_handoff scans both — same backstop,
+    # same reasons, now voice-aware too. See HANDOFF_VOICE.md.
+    last_user = f"{_last_user_text(request)} {handoff_state.get('voice_transcript', '')}".strip()
     # Hitting the message cap now hands off to a human too, instead of leaving the customer
     # in a dead end with no real answer and no escalation (reason "other": it's advisory only,
     # and keeps this a value the CRM already knows how to handle).
