@@ -39,7 +39,7 @@ from app.followup import (
     schedule,
 )
 from app.llm import MAX_OUTPUT_TOKENS, build_messages
-from app.region import region_from_messages, region_prompt
+from app.region import region_from_messages, region_prompt, split_region_tag
 from app.session_store import mask_session_id, save_region
 
 logger = logging.getLogger(__name__)
@@ -114,10 +114,12 @@ _NAME_UNKNOWN_RULE = (
     "- Never invent or guess a name for the customer.")
 
 _ASK_RULE = (
-    "- The rest of the message: gently ask whether they have decided, naming the specific activity "
-    "(and a detail like number of people, route or date, if the chat makes it clear) they were asking "
-    "about. If no activity is clear yet, ask generally whether they have decided on the activity they "
-    "were looking at.")
+    "- The rest of the message: follow up on the topic of the customer's LAST message (shown below), "
+    "not an older one in the chat. If that message asked about something (an activity, a place, a price, "
+    "a date), offer to help with that exact thing, e.g. for a bungee question: \"we have a wide range of "
+    "bungee options, would you like to know the details?\" Ask ONE short question, only about that topic. "
+    "If the last message did not ask about anything specific, gently ask whether they have decided on "
+    "the activity they were looking at.")
 _LAST_ATTEMPT_RULE = (
     "- This is the LAST follow-up in the sequence. Do NOT ask a question here. The rest of the "
     "message: a short, gracious close - it's completely fine if they're still deciding, and they're "
@@ -129,6 +131,7 @@ FOLLOWUP_V2_PROMPT = (
     "Write a SHORT WhatsApp follow-up from you to this customer, continuing this chat. At most TWO "
     "short sentences in total - never more, never a list.\n"
     "{name_rule}\n"
+    "- The customer's LAST message in this chat was: \"{last}\"\n"
     "{ask_rule}\n"
     "- First read the whole chat. NEVER ask for anything the customer has already told you (activity, "
     "height or route, date, number of people, pickup, or anything else), not even reworded. {known}\n"
@@ -181,8 +184,9 @@ async def followup_v2(request: FollowupV2Request, http_request: Request) -> Foll
             blocks.append({"type": "text", "text": region_prompt(region)})
         known = _known_details(request.messages)
         told = f"They have already given: {', '.join(label for label, _ in known)}." if known else ""
+        last = next(split_region_tag(m.content)[0].strip() for m in reversed(request.messages) if m.role == "user")
         blocks.append({"type": "text", "text": FOLLOWUP_V2_PROMPT.format(
-            name_rule=name_rule, ask_rule=ask_rule, known=told)})
+            name_rule=name_rule, last=last, ask_rule=ask_rule, known=told)})
         built.append({"role": "user", "content": "(The customer has not replied. Write the short follow-up now.)"})
         for _ in range(2):   # one rewrite if the draft repeats a known detail or runs too long
             response = await litellm.acompletion(
