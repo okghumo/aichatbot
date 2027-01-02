@@ -192,3 +192,16 @@ def test_crm_flags_reused_from_v1(monkeypatch, flag, reason):
     body = {"messages": BOT_LAST, "attempt": 1, flag: True}
     r = client.post("/api/v2/followup/v2", headers=AUTH, json=body).json()
     assert r["send"] is False and r["skip_reason"] == reason
+
+
+def test_the_followup_is_anchored_on_the_customers_last_message(monkeypatch):
+    """An older bungee question must not drive the follow-up when the latest message is about rafting."""
+    chat = [{"role": "user", "content": "bungee price?"},
+            {"role": "assistant", "content": "Splash 85m is ₹2,200."},
+            {"role": "user", "content": "what about river rafting?"},
+            {"role": "assistant", "content": "Rafting starts at ₹1,500."}]
+    calls = _drafts(monkeypatch, "We have a few rafting options, would you like to know the details?")
+    _post(chat, 1).json()
+    system = str(calls[0][0]["content"])
+    assert 'LAST message in this chat was: "what about river rafting?"' in system
+    assert "not an older one in the chat" in system
